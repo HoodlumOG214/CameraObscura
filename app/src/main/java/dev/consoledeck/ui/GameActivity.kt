@@ -64,6 +64,7 @@ class GameActivity : Activity() {
         )
 
         rootFrame = FrameLayout(this)
+        engineBridge.uploadControlAtlas(ControlAtlasLoader.buildDefaultAtlas())
         setContentView(rootFrame)
 
         if (gameId.isNotBlank()) {
