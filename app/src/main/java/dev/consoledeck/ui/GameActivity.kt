@@ -351,7 +351,7 @@ class GameActivity : Activity() {
     }
 
     override fun onDestroy() {
-        engineBridge.flushRuntimeState()
+        if (::engineBridge.isInitialized) engineBridge.flushRuntimeState()
         gameScope.cancel()
         super.onDestroy()
     }
