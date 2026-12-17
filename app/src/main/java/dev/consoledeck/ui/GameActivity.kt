@@ -52,7 +52,7 @@ class GameActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        startActivity(Intent(this, org.libsdl.app.SDLActivity::class.java))
+        startActivity(Intent().setClassName(packageName, "org.libsdl.app.SDLActivity"))
         finish()
         return
 
