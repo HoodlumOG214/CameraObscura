@@ -1,28 +1,14 @@
 package dev.consoledeck.bridge
 
+import com.datfooldive.ffcollection.ControlAtlasLoader
+import com.datfooldive.ffcollection.GameActivity as NativeGameActivity
+import com.datfooldive.ffcollection.LayoutBar
+import com.datfooldive.ffcollection.SettingsMenu
+
 class JniRuntimeEngineBridge : RuntimeEngineBridge {
-    private external fun nativeGetState(): FloatArray
-    private external fun nativeApplySettings(
-        renderPercent: Int, aaMode: Int, anisoLevel: Int, upscalerEnabled: Boolean, sharpness: Float,
-        fpsCap60: Boolean, frameskipMode: Int, cameraMode: Int, aspectMode: Int,
-        vsyncEnabled: Boolean, fpsCounterEnabled: Boolean, gamma: Float,
-        touchMode: Int, touchOpacity: Float, touchStyle: Int, stickFloating: Boolean,
-        toggleRun: Boolean, lookSensitivity: Float, gyroEnabled: Boolean, gyroSensitivity: Float,
-        rumbleEnabled: Boolean, volume: Float, outputMode: Int, muted: Boolean
-    )
-    private external fun nativeResetSettings()
-    private external fun nativeUploadControlIcon(slotId: Int, width: Int, height: Int, rgbaBytes: ByteArray)
-    private external fun nativeSetMenuOpen(open: Boolean)
-    private external fun nativeStartLayoutEdit()
-    private external fun nativeLayoutAction(actionCode: Int)
-    private external fun nativeLayoutState(): Array<String>
-    private external fun nativeSubmitGamepad(
-        buttonsMask: Int, analog: ByteArray, lx: Int, ly: Int, rx: Int, ry: Int, active: Boolean
-    )
-    private external fun nativeFlushRuntime()
 
     override fun syncSettings(gameId: String): EngineSettingsSnapshot {
-        val s = nativeGetState()
+        val s = SettingsMenu.nativeGetState()
         if (s.size < 24) return EngineSettingsSnapshot()
         return EngineSettingsSnapshot(
             renderPercent = s[0].toInt(),
@@ -53,7 +39,7 @@ class JniRuntimeEngineBridge : RuntimeEngineBridge {
     }
 
     override fun applySettings(snapshot: EngineSettingsSnapshot) {
-        nativeApplySettings(
+        SettingsMenu.nativeApplySettings(
             snapshot.renderPercent, snapshot.aaMode, snapshot.anisoLevel, snapshot.upscalerEnabled,
             snapshot.sharpness, snapshot.fpsCap60, snapshot.frameskipMode, snapshot.cameraMode,
             snapshot.aspectMode, snapshot.vsyncEnabled, snapshot.fpsCounterEnabled, snapshot.gamma,
@@ -64,29 +50,29 @@ class JniRuntimeEngineBridge : RuntimeEngineBridge {
     }
 
     override fun resetSettings(): EngineSettingsSnapshot {
-        nativeResetSettings()
+        SettingsMenu.nativeResetSettings()
         return syncSettings("")
     }
 
     override fun uploadControlAtlas(slots: List<ControlAtlasSlot>): Int {
         var count = 0
         for (slot in slots) {
-            nativeUploadControlIcon(slot.slotId, slot.width, slot.height, slot.rgba8Bytes)
+            ControlAtlasLoader.nativeUploadControlIcon(slot.slotId, slot.width, slot.height, slot.rgba8Bytes)
             count++
         }
         return count
     }
 
-    override fun setMenuOpen(open: Boolean) = nativeSetMenuOpen(open)
-    override fun beginLayoutEdit() = nativeStartLayoutEdit()
+    override fun setMenuOpen(open: Boolean) = SettingsMenu.nativeSetOpen(open)
+    override fun beginLayoutEdit() = SettingsMenu.nativeStartLayoutEdit()
 
     override fun sendLayoutAction(action: LayoutAction): LayoutSelectionState {
-        nativeLayoutAction(action.code)
+        LayoutBar.nativeAction(action.code)
         return pollLayoutState()
     }
 
     override fun pollLayoutState(): LayoutSelectionState {
-        val raw = nativeLayoutState()
+        val raw = LayoutBar.nativeState()
         if (raw.size < 3) return LayoutSelectionState()
         return LayoutSelectionState(
             label = raw[0],
@@ -96,14 +82,18 @@ class JniRuntimeEngineBridge : RuntimeEngineBridge {
     }
 
     override fun submitGamepadState(pad: GamepadState) {
-        nativeSubmitGamepad(pad.buttonsMask, pad.analog, pad.lx, pad.ly, pad.rx, pad.ry, pad.active)
+        NativeGameActivity.nativeSetLoosePad(
+            pad.buttonsMask, pad.analog, pad.lx, pad.ly, pad.rx, pad.ry, pad.active
+        )
     }
 
-    override fun flushRuntimeState() = nativeFlushRuntime()
+    override fun flushRuntimeState() = NativeGameActivity.nativeFlushPgo()
 
     companion object {
         init {
-            System.loadLibrary("consoledeck_runtime")
+            System.loadLibrary("c++_shared")
+            System.loadLibrary("SDL3")
+            System.loadLibrary("main")
         }
     }
 }
