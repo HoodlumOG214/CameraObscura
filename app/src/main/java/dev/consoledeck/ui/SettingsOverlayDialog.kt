@@ -116,6 +116,9 @@ class SettingsOverlayDialog(
         addSwitch("60 FPS Cap", snapshot.fpsCap60) { checked ->
             update { copy(fpsCap60 = checked) }
         }
+        addSlider("Camera Mode (0-2)", 0, 2, snapshot.cameraMode) { value ->
+            update { copy(cameraMode = value) }
+        }
         addSwitch("Upscaler", snapshot.upscalerEnabled) { checked ->
             update { copy(upscalerEnabled = checked) }
         }
@@ -145,6 +148,9 @@ class SettingsOverlayDialog(
         }
         addSwitch("Gyroscope Aim", snapshot.gyroEnabled) { checked ->
             update { copy(gyroEnabled = checked) }
+        }
+        addSlider("Gyro Sensitivity (x10)", 5, 30, (snapshot.gyroSensitivity * 10).toInt()) { value ->
+            update { copy(gyroSensitivity = value / 10f) }
         }
         addSwitch("Rumble", snapshot.rumbleEnabled) { checked ->
             update { copy(rumbleEnabled = checked) }
