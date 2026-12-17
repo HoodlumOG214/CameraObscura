@@ -352,6 +352,21 @@ class GameActivity : Activity() {
     }
 
     private companion object {
+        private const val BTN_DPAD_UP = 1 shl 0
+        private const val BTN_DPAD_DOWN = 1 shl 1
+        private const val BTN_DPAD_LEFT = 1 shl 2
+        private const val BTN_DPAD_RIGHT = 1 shl 3
+        private const val BTN_START = 1 shl 4
+        private const val BTN_SELECT = 1 shl 5
+        private const val BTN_THUMBL = 1 shl 6
+        private const val BTN_THUMBR = 1 shl 7
+        private const val BTN_A = 1 shl 8
+        private const val BTN_B = 1 shl 9
+        private const val BTN_X = 1 shl 10
+        private const val BTN_Y = 1 shl 11
+        private const val BTN_L1 = 1 shl 12
+        private const val BTN_R1 = 1 shl 13
+
         const val REQ_EXPORT_SAVES = 1001
         const val REQ_IMPORT_SAVES = 1002
     }
