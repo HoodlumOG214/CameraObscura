@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class LauncherActivity : Activity() {
+    private lateinit var backdropController: ParallaxBackdropController
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var db: ConsoleDeckDatabase
     private lateinit var crashLogger: CrashLogger
@@ -129,7 +130,25 @@ class LauncherActivity : Activity() {
         root.addView(readinessLabel)
         root.addView(playButton, LinearLayout.LayoutParams(320, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        setContentView(root)
+        val backdropView = android.widget.ImageView(this)
+        val hostFrame = android.widget.FrameLayout(this).apply {
+            addView(
+                backdropView,
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                root,
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        backdropController = ParallaxBackdropController(this, backdropView)
+        setContentView(hostFrame)
 
         uiScope.launch {
             db.gameTitleDao().observeAll().collectLatest { list ->
@@ -148,6 +167,7 @@ class LauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::backdropController.isInitialized) backdropController.start()
         uiScope.launch {
             crashLogger.recordRecentGameExits(gameProcessSuffix = ":game")
         }
@@ -307,6 +327,11 @@ class LauncherActivity : Activity() {
             putExtra(EXTRA_MEDIA_TREE_URI, mediaTreeUri)
         }
         startActivity(intent)
+    }
+
+    override fun onPause() {
+        if (::backdropController.isInitialized) backdropController.stop()
+        super.onPause()
     }
 
     override fun onDestroy() {
