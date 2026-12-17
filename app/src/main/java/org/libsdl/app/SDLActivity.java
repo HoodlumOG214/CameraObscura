@@ -1247,6 +1247,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     public static native void onNativePinchStart(float span_x, float span_y, float focus_x, float focus_y);
     public static native void onNativePinchUpdate(float scale, float span_x, float span_y, float focus_x, float focus_y);
     public static native void onNativePinchEnd();
+    public static native void onNativePinchStart();
+    public static native void onNativePinchUpdate(float factor);
 
     /**
      * This method is called by SDL using JNI.
