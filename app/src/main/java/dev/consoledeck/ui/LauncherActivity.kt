@@ -1,10 +1,12 @@
 package dev.consoledeck.ui
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -16,13 +18,13 @@ import android.widget.Toast
 import dev.consoledeck.data.ConsoleDeckDatabase
 import dev.consoledeck.data.GameTitleEntity
 import dev.consoledeck.diagnostics.CrashLogger
-import dev.consoledeck.media.MediaScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LauncherActivity : Activity() {
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -33,9 +35,8 @@ class LauncherActivity : Activity() {
     private lateinit var carouselRow: LinearLayout
     private lateinit var titleLabel: TextView
     private lateinit var subtitleLabel: TextView
-    private lateinit var statusLabel: TextView
+    private lateinit var readinessLabel: TextView
     private lateinit var playButton: Button
-    private lateinit var folderButton: Button
 
     private var titles: List<GameTitleEntity> = emptyList()
     private var selectedIndex: Int = 0
@@ -44,7 +45,16 @@ class LauncherActivity : Activity() {
         super.onCreate(savedInstanceState)
         db = ConsoleDeckDatabase.get(this)
         crashLogger = CrashLogger(this, db.exitLogDao())
-        modals = LauncherModals(this)
+        modals = LauncherModals(
+            context = this,
+            onPickFolder = { launchFolderPicker() },
+            onGuideDismissed = {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_SEEN_GUIDE, true)
+                    .apply()
+            }
+        )
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -63,16 +73,20 @@ class LauncherActivity : Activity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         header.addView(Button(this).apply {
+            text = "Folder"
+            setOnClickListener { launchFolderPicker() }
+        })
+        header.addView(Button(this).apply {
+            text = "+ Sample"
+            setOnClickListener { seedSampleTitle() }
+        })
+        header.addView(Button(this).apply {
             text = "?"
-            setOnClickListener { modals.show(LauncherModalMode.GUIDE, onPickFolder = { openFolderPicker() }) }
+            setOnClickListener { modals.show(LauncherModals.Mode.GUIDE) }
         })
         header.addView(Button(this).apply {
             text = "i"
-            setOnClickListener { modals.show(LauncherModalMode.INFO) }
-        })
-        header.addView(Button(this).apply {
-            text = "+ Title"
-            setOnClickListener { seedSampleTitle() }
+            setOnClickListener { modals.show(LauncherModals.Mode.INFO) }
         })
         root.addView(header)
 
@@ -82,7 +96,7 @@ class LauncherActivity : Activity() {
         carouselRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 24, 8, 24)
+            setPadding(8, 32, 8, 32)
         }
         scroll.addView(carouselRow)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -96,14 +110,10 @@ class LauncherActivity : Activity() {
             setTextColor(Color.parseColor("#AAB2C0"))
             setPadding(0, 4, 0, 4)
         }
-        statusLabel = TextView(this).apply {
+        readinessLabel = TextView(this).apply {
             textSize = 13f
-            setTextColor(Color.parseColor("#7CE0A3"))
-            setPadding(0, 0, 0, 14)
-        }
-
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            setTextColor(Color.parseColor("#7FD68A"))
+            setPadding(0, 0, 0, 12)
         }
         playButton = Button(this).apply {
             text = "Play"
@@ -113,26 +123,13 @@ class LauncherActivity : Activity() {
                 launchTitle(current.id, current.mediaTreeUri)
             }
         }
-        folderButton = Button(this).apply {
-            text = "Pick Folder"
-            isEnabled = false
-            setOnClickListener { openFolderPicker() }
-        }
-        actions.addView(playButton, LinearLayout.LayoutParams(280, ViewGroup.LayoutParams.WRAP_CONTENT))
-        actions.addView(folderButton, LinearLayout.LayoutParams(280, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         root.addView(titleLabel)
         root.addView(subtitleLabel)
-        root.addView(statusLabel)
-        root.addView(actions)
+        root.addView(readinessLabel)
+        root.addView(playButton, LinearLayout.LayoutParams(320, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         setContentView(root)
-
-        val prefs = getSharedPreferences("consoledeck_prefs", MODE_PRIVATE)
-        if (!prefs.getBoolean("seen_install_guide", false)) {
-            prefs.edit().putBoolean("seen_install_guide", true).apply()
-            modals.show(LauncherModalMode.GUIDE, onPickFolder = { openFolderPicker() })
-        }
 
         uiScope.launch {
             db.gameTitleDao().observeAll().collectLatest { list ->
@@ -141,46 +138,18 @@ class LauncherActivity : Activity() {
                 renderCarousel()
             }
         }
+
+        val seenGuide = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SEEN_GUIDE, false)
+        if (!seenGuide) {
+            modals.show(LauncherModals.Mode.GUIDE)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         uiScope.launch {
             crashLogger.recordRecentGameExits(gameProcessSuffix = ":game")
-        }
-    }
-
-    private fun openFolderPicker() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }
-        startActivityForResult(intent, REQ_PICK_FOLDER)
-    }
-
-    @Deprecated("Using standard Activity result API for minimal dependencies")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_PICK_FOLDER || resultCode != RESULT_OK) return
-        val uri: Uri = data?.data ?: return
-        try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: SecurityException) {
-            // Provider did not grant persistable permission
-        }
-        val current = titles.getOrNull(selectedIndex) ?: return
-        val probe = MediaScanner.probeTreeUri(this, uri.toString())
-        val updated = current.copy(
-            mediaTreeUri = uri.toString(),
-            updatedAt = System.currentTimeMillis()
-        )
-        uiScope.launch {
-            db.gameTitleDao().upsert(updated)
-            val msg = if (probe.ready) {
-                "Media ready: ${probe.matchedName} (${probe.kind})"
-            } else {
-                "No default.xbe or .iso found in selected folder"
-            }
-            Toast.makeText(this@LauncherActivity, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -201,8 +170,6 @@ class LauncherActivity : Activity() {
                     val current = titles[selectedIndex]
                     if (playButton.isEnabled) {
                         launchTitle(current.id, current.mediaTreeUri)
-                    } else {
-                        openFolderPicker()
                     }
                     return true
                 }
@@ -211,14 +178,80 @@ class LauncherActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    private fun launchFolderPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        startActivityForResult(intent, REQ_PICK_MEDIA_TREE)
+    }
+
+    @Deprecated("Using standard Activity result API for minimal dependencies")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK_MEDIA_TREE || resultCode != RESULT_OK) return
+        val treeUri: Uri = data?.data ?: return
+        try {
+            contentResolver.takePersistableUriPermission(
+                treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (_: SecurityException) {
+        }
+
+        uiScope.launch {
+            val found = withContext(Dispatchers.IO) { probeMediaInTree(treeUri) }
+            val folderName = treeUri.lastPathSegment?.substringAfterLast(':') ?: "media_folder"
+            val now = System.currentTimeMillis()
+            val id = "dir_${folderName.hashCode()}"
+            val ready = found != null
+            db.gameTitleDao().upsert(
+                GameTitleEntity(
+                    id = id,
+                    title = folderName,
+                    subtitle = if (ready) "Detected: $found" else "No default.xbe or .iso found",
+                    folderName = folderName,
+                    mediaTreeUri = if (ready) treeUri.toString() else null,
+                    sortOrder = titles.size,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            Toast.makeText(
+                this@LauncherActivity,
+                if (ready) "Ready: $found" else "Folder added (missing default.xbe / .iso)",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun probeMediaInTree(treeUri: Uri): String? {
+        val docId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+        val projection = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            while (cursor.moveToNext()) {
+                val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else continue
+                val lower = name.lowercase()
+                if (lower == "default.xbe" || lower.endsWith(".iso")) {
+                    return name
+                }
+            }
+        }
+        return null
+    }
+
     private fun renderCarousel() {
         carouselRow.removeAllViews()
         if (titles.isEmpty()) {
             titleLabel.text = "No titles yet"
-            subtitleLabel.text = "Tap '+ Title' to add a collection entry."
-            statusLabel.text = ""
+            subtitleLabel.text = "Tap 'Folder' to select a game directory or '+ Sample' to test."
+            readinessLabel.text = ""
             playButton.isEnabled = false
-            folderButton.isEnabled = false
             return
         }
 
@@ -240,29 +273,24 @@ class LauncherActivity : Activity() {
         }
 
         val current = titles[selectedIndex]
-        val probe = MediaScanner.probeTreeUri(this, current.mediaTreeUri)
+        val isReady = current.mediaTreeUri != null || current.id.startsWith("sample_")
         titleLabel.text = current.title
         subtitleLabel.text = current.subtitle.ifBlank { "Folder: ${current.folderName}" }
-        statusLabel.text = if (probe.ready) {
-            "Ready: ${probe.matchedName} (${probe.kind})"
-        } else {
-            "Missing media — tap Pick Folder (needs default.xbe or .iso)"
-        }
-        statusLabel.setTextColor(if (probe.ready) Color.parseColor("#7CE0A3") else Color.parseColor("#F4B860"))
-        playButton.isEnabled = probe.ready
-        folderButton.isEnabled = true
+        readinessLabel.text = if (isReady) "Media ready" else "Missing default.xbe / .iso"
+        readinessLabel.setTextColor(Color.parseColor(if (isReady) "#7FD68A" else "#E07A7A"))
+        playButton.isEnabled = isReady
     }
 
     private fun seedSampleTitle() {
         val now = System.currentTimeMillis()
-        val id = "title_${now % 10000}"
+        val id = "sample_${now % 10000}"
         uiScope.launch {
             db.gameTitleDao().upsert(
                 GameTitleEntity(
                     id = id,
-                    title = "Title ${titles.size + 1}",
-                    subtitle = "Select folder with default.xbe or .iso",
-                    folderName = "title_${titles.size + 1}",
+                    title = "Sample Title ${titles.size + 1}",
+                    subtitle = "Clean-room test entry",
+                    folderName = "sample_${titles.size + 1}",
                     sortOrder = titles.size,
                     createdAt = now,
                     updatedAt = now
@@ -289,6 +317,8 @@ class LauncherActivity : Activity() {
     companion object {
         const val EXTRA_GAME_ID = "extra_game_id"
         const val EXTRA_MEDIA_TREE_URI = "extra_media_tree_uri"
-        private const val REQ_PICK_FOLDER = 2001
+        private const val REQ_PICK_MEDIA_TREE = 2001
+        private const val PREFS_NAME = "consoledeck_launcher_prefs"
+        private const val KEY_SEEN_GUIDE = "seen_install_guide"
     }
 }
