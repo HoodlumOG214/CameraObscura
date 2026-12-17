@@ -6,6 +6,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
+import dev.consoledeck.bridge.GamepadState
+import android.view.MotionEvent
+import android.view.InputDevice
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -29,6 +32,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class GameActivity : Activity() {
+    private var padButtonsMask: Int = 0
+    private val padAnalog = ByteArray(8)
+    private var padLx: Int = 0
+    private var padLy: Int = 0
+    private var padRx: Int = 0
+    private var padRy: Int = 0
+
     private val gameScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var db: ConsoleDeckDatabase
     private lateinit var crashLogger: CrashLogger
@@ -102,7 +112,94 @@ class GameActivity : Activity() {
             }
             return true
         }
+        val bit = keyCodeToButtonBit(keyCode)
+        if (bit != 0 && event != null && isGamepadSource(event.source)) {
+            padButtonsMask = padButtonsMask or bit
+            dispatchGamepadState(active = true)
+            return true
+        }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        val bit = keyCodeToButtonBit(keyCode)
+        if (bit != 0 && event != null && isGamepadSource(event.source)) {
+            padButtonsMask = padButtonsMask and bit.inv()
+            dispatchGamepadState(active = true)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent?): Boolean {
+        if (event != null && isGamepadSource(event.source) && event.action == MotionEvent.ACTION_MOVE) {
+            padLx = toStickInt(event.getAxisValue(MotionEvent.AXIS_X))
+            padLy = toStickInt(event.getAxisValue(MotionEvent.AXIS_Y))
+            padRx = toStickInt(event.getAxisValue(MotionEvent.AXIS_Z))
+            padRy = toStickInt(event.getAxisValue(MotionEvent.AXIS_RZ))
+
+            val lt = event.getAxisValue(MotionEvent.AXIS_LTRIGGER)
+                .coerceAtLeast(event.getAxisValue(MotionEvent.AXIS_BRAKE))
+            val rt = event.getAxisValue(MotionEvent.AXIS_RTRIGGER)
+                .coerceAtLeast(event.getAxisValue(MotionEvent.AXIS_GAS))
+            padAnalog[6] = toTriggerByte(lt)
+            padAnalog[7] = toTriggerByte(rt)
+
+            val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            padButtonsMask = padButtonsMask and (BTN_DPAD_UP or BTN_DPAD_DOWN or BTN_DPAD_LEFT or BTN_DPAD_RIGHT).inv()
+            if (hatY < -0.5f) padButtonsMask = padButtonsMask or BTN_DPAD_UP
+            if (hatY > 0.5f) padButtonsMask = padButtonsMask or BTN_DPAD_DOWN
+            if (hatX < -0.5f) padButtonsMask = padButtonsMask or BTN_DPAD_LEFT
+            if (hatX > 0.5f) padButtonsMask = padButtonsMask or BTN_DPAD_RIGHT
+
+            dispatchGamepadState(active = true)
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    private fun isGamepadSource(source: Int): Boolean =
+        (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+            (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+
+    private fun toStickInt(v: Float): Int =
+        (v.coerceIn(-1f, 1f) * 32767f).toInt()
+
+    private fun toTriggerByte(v: Float): Byte =
+        (v.coerceIn(0f, 1f) * 255f).toInt().toByte()
+
+    private fun keyCodeToButtonBit(keyCode: Int): Int = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP -> BTN_DPAD_UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> BTN_DPAD_DOWN
+        KeyEvent.KEYCODE_DPAD_LEFT -> BTN_DPAD_LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> BTN_DPAD_RIGHT
+        KeyEvent.KEYCODE_BUTTON_START -> BTN_START
+        KeyEvent.KEYCODE_BUTTON_SELECT -> BTN_SELECT
+        KeyEvent.KEYCODE_BUTTON_THUMBL -> BTN_THUMBL
+        KeyEvent.KEYCODE_BUTTON_THUMBR -> BTN_THUMBR
+        KeyEvent.KEYCODE_BUTTON_A -> BTN_A
+        KeyEvent.KEYCODE_BUTTON_B -> BTN_B
+        KeyEvent.KEYCODE_BUTTON_X -> BTN_X
+        KeyEvent.KEYCODE_BUTTON_Y -> BTN_Y
+        KeyEvent.KEYCODE_BUTTON_L1 -> BTN_L1
+        KeyEvent.KEYCODE_BUTTON_R1 -> BTN_R1
+        else -> 0
+    }
+
+    private fun dispatchGamepadState(active: Boolean) {
+        engineBridge.submitGamepadState(
+            GamepadState(
+                buttonsMask = padButtonsMask,
+                analog = padAnalog.copyOf(),
+                lx = padLx,
+                ly = padLy,
+                rx = padRx,
+                ry = padRy,
+                active = active
+            )
+        )
     }
 
     private fun showSettingsOverlay() {
