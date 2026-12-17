@@ -52,6 +52,10 @@ class GameActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        startActivity(Intent(this, org.libsdl.app.SDLActivity::class.java))
+        finish()
+        return
+
         gameId = intent.getStringExtra(LauncherActivity.EXTRA_GAME_ID).orEmpty()
         mediaTreeUri = intent.getStringExtra(LauncherActivity.EXTRA_MEDIA_TREE_URI)
 
