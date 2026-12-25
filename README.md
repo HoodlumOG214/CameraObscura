@@ -2,11 +2,13 @@
 
 An open source unofficial native Android port of **Fatal Frame** (Xbox, 2002) and **Fatal Frame II: Crimson Butterfly Director's Cut** (Xbox, 2004). Both games are statically recompiled from their original Xbox code, so they run natively instead of through an emulator. Both games are in one app with a shared launcher.
 
-| ![CameraObscura](/images/Screenshot_20261225-012256_CameraObscura.png) | ![button layout](images/Screenshot_20261225-012305_CameraObscura.png) |
+| ![CameraObscura](/images/Screenshot_20261225-012256_CameraObscura.png) | ![Button layout](/images/Screenshot_20261225-012305_CameraObscura.png) |
 
 > [!IMPORTANT]
 > No game files are included. You need your own legally acquired copy of each game.
 
+
+| ![FPS](/images/Screenshot_20261225-012256_CameraObscura.png) 
 ## Download
 
 Get the latest APK from [Releases](https://github.com/HoodlumOG214/CameraObscura/releases/latest).
