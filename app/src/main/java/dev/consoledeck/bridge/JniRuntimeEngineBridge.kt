@@ -9,7 +9,7 @@ class JniRuntimeEngineBridge : RuntimeEngineBridge {
 
     override fun syncSettings(gameId: String): EngineSettingsSnapshot {
         val s = SettingsMenu.nativeGetState()
-        if (s.size < 25) return EngineSettingsSnapshot()
+        if (s == null || s.size < 25) return EngineSettingsSnapshot()
         val isFF2 = s[21] > 0.5f
         val maxCameraMode = if (isFF2) 2 else 1
         return EngineSettingsSnapshot(
@@ -76,7 +76,7 @@ class JniRuntimeEngineBridge : RuntimeEngineBridge {
 
     override fun pollLayoutState(): LayoutSelectionState {
         val raw = LayoutBar.nativeState()
-        if (raw.size < 3) return LayoutSelectionState()
+        if (raw == null || raw.size < 3) return LayoutSelectionState()
         return LayoutSelectionState(
             label = raw[0],
             canHide = raw[1] == "1" || raw[1].equals("true", ignoreCase = true),

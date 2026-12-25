@@ -1,4 +1,4 @@
-package com.cameraobscura
+package com.datfooldive.ffcollection
 
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -261,10 +261,10 @@ class GameActivity : SDLActivity() {
         }
 
         @JvmStatic
-        private external fun nativeFlushPgo()
+        external fun nativeFlushPgo()
 
         @JvmStatic
-        private external fun nativeSetLoosePad(
+        external fun nativeSetLoosePad(
             buttons: Int,
             analog: ByteArray,
             lx: Int,

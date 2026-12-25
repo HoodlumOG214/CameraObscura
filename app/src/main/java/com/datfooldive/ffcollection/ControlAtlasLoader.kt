@@ -1,4 +1,4 @@
-package com.cameraobscura
+package com.datfooldive.ffcollection
 
 import android.content.Context
 import android.content.res.AssetManager
@@ -57,7 +57,7 @@ internal object ControlAtlasLoader {
     )
 
     @JvmStatic
-    private external fun nativeUploadControlIcon(index: Int, width: Int, height: Int, pixels: ByteArray)
+    external fun nativeUploadControlIcon(index: Int, width: Int, height: Int, pixels: ByteArray)
 
     fun loadAll(context: Context, gameFolder: String) {
         val assets = context.assets

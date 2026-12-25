@@ -34,7 +34,7 @@
         android:theme="@style/Theme.FFCollection.Fullscreen">
 
         <activity
-            android:name="dev.consoledeck.ui.LauncherActivity"
+            android:name="com.datfooldive.ffcollection.LauncherActivity"
             android:configChanges="locale|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|layoutDirection"
             android:exported="true"
             android:launchMode="singleTask"
@@ -46,7 +46,7 @@
         </activity>
 
         <activity
-            android:name="dev.consoledeck.ui.GameActivity"
+            android:name="com.datfooldive.ffcollection.GameActivity"
             android:configChanges="locale|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|layoutDirection"
             android:exported="false"
             android:launchMode="singleTask"

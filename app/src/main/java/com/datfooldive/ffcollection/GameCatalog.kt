@@ -1,4 +1,5 @@
-package com.cameraobscura
+package com.datfooldive.ffcollection
+import com.cameraobscura.R
 
 import android.content.Context
 import android.os.Environment

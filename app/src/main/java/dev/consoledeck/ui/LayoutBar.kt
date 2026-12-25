@@ -1,4 +1,5 @@
-package com.cameraobscura
+package dev.consoledeck.ui
+import com.cameraobscura.R
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable

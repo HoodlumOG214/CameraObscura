@@ -1,4 +1,5 @@
-package com.cameraobscura
+package com.datfooldive.ffcollection
+import com.cameraobscura.R
 
 import android.app.AlertDialog
 import android.content.Context
@@ -576,7 +577,7 @@ internal class SettingsMenu(private val activity: GameActivity) : FrameLayout(ac
         private val AUDIO_MODES = arrayOf("AUTO", "MONO", "STEREO")
 
         @JvmStatic
-        private external fun nativeApplySettings(
+        external fun nativeApplySettings(
             renderPercent: Int, antiAliasing: Int, aniso: Int, upscaler: Boolean, sharpness: Float,
             fps60: Boolean, frameskip: Int, cameraMode: Int, aspectMode: Int, vsync: Boolean,
             fpsCounter: Boolean, gamma: Float, touchMode: Int, touchOpacity: Float, touchStyle: Int,
@@ -585,15 +586,15 @@ internal class SettingsMenu(private val activity: GameActivity) : FrameLayout(ac
         )
 
         @JvmStatic
-        private external fun nativeGetState(): FloatArray?
+        external fun nativeGetState(): FloatArray?
 
         @JvmStatic
-        private external fun nativeResetSettings()
+        external fun nativeResetSettings()
 
         @JvmStatic
-        private external fun nativeSetOpen(open: Boolean)
+        external fun nativeSetOpen(open: Boolean)
 
         @JvmStatic
-        private external fun nativeStartLayoutEdit()
+        external fun nativeStartLayoutEdit()
     }
 }

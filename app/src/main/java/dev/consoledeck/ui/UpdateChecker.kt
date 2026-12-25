@@ -1,4 +1,4 @@
-package com.cameraobscura
+package dev.consoledeck.ui
 
 import android.app.Activity
 import android.content.Context

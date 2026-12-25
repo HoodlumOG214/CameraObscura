@@ -1,4 +1,5 @@
-package com.cameraobscura
+package com.datfooldive.ffcollection
+import com.cameraobscura.R
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
@@ -150,9 +151,9 @@ internal class LayoutBar(context: Context) : LinearLayout(context) {
         private const val REFRESH_MS = 160L
 
         @JvmStatic
-        private external fun nativeAction(action: Int)
+        external fun nativeAction(action: Int)
 
         @JvmStatic
-        private external fun nativeState(): Array<String>?
+        external fun nativeState(): Array<String>?
     }
 }
