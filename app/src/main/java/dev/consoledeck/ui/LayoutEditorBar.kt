@@ -1,4 +1,4 @@
-package dev.consoledeck.ui
+package com.cameraobscura
 
 import android.content.Context
 import android.graphics.Color

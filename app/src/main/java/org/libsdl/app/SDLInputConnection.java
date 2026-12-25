@@ -1,115 +1,136 @@
 package org.libsdl.app;
 
+import android.content.*;
+import android.os.Build;
 import android.text.Editable;
-import android.view.KeyEvent;
-import android.view.View;
+import android.view.*;
 import android.view.inputmethod.BaseInputConnection;
 import android.widget.EditText;
 
-/* JADX INFO: loaded from: classes.dex */
-class SDLInputConnection extends BaseInputConnection {
-    protected String mCommittedText;
+class SDLInputConnection extends BaseInputConnection
+{
     protected EditText mEditText;
+    protected String mCommittedText = "";
 
-    public static native void nativeCommitText(String str, int i);
-
-    public static native void nativeGenerateScancodeForUnichar(char c);
-
-    SDLInputConnection(View view, boolean z) {
-        super(view, z);
-        this.mCommittedText = "";
-        this.mEditText = new EditText(SDL.getContext());
+    SDLInputConnection(View targetView, boolean fullEditor) {
+        super(targetView, fullEditor);
+        mEditText = new EditText(SDL.getContext());
     }
 
-    @Override // android.view.inputmethod.BaseInputConnection
+    @Override
     public Editable getEditable() {
-        return this.mEditText.getEditableText();
+        return mEditText.getEditableText();
     }
 
-    @Override // android.view.inputmethod.BaseInputConnection, android.view.inputmethod.InputConnection
-    public boolean sendKeyEvent(KeyEvent keyEvent) {
-        if (keyEvent.getKeyCode() == 66 && SDLActivity.onNativeSoftReturnKey()) {
-            return true;
-        }
-        return super.sendKeyEvent(keyEvent);
-    }
+    @Override
+    public boolean sendKeyEvent(KeyEvent event) {
+        /*
+         * This used to handle the keycodes from soft keyboard (and IME-translated input from hardkeyboard)
+         * However, as of Ice Cream Sandwich and later, almost all soft keyboard doesn't generate key presses
+         * and so we need to generate them ourselves in commitText.  To avoid duplicates on the handful of keys
+         * that still do, we empty this out.
+         */
 
-    @Override // android.view.inputmethod.BaseInputConnection, android.view.inputmethod.InputConnection
-    public boolean commitText(CharSequence charSequence, int i) {
-        if (!super.commitText(charSequence, i)) {
-            return false;
-        }
-        updateText();
-        return true;
-    }
+        /*
+         * Return DOES still generate a key event, however.  So rather than using it as the 'click a button' key
+         * as we do with physical keyboards, let's just use it to hide the keyboard.
+         */
 
-    @Override // android.view.inputmethod.BaseInputConnection, android.view.inputmethod.InputConnection
-    public boolean setComposingText(CharSequence charSequence, int i) {
-        if (!super.setComposingText(charSequence, i)) {
-            return false;
-        }
-        updateText();
-        return true;
-    }
-
-    @Override // android.view.inputmethod.BaseInputConnection, android.view.inputmethod.InputConnection
-    public boolean deleteSurroundingText(int i, int i2) {
-        if (i <= 0 || i2 != 0) {
-            if (!super.deleteSurroundingText(i, i2)) {
-                return false;
-            }
-            updateText();
-            return true;
-        }
-        while (true) {
-            int i3 = i - 1;
-            if (i <= 0) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+            if (SDLActivity.onNativeSoftReturnKey()) {
                 return true;
             }
-            nativeGenerateScancodeForUnichar('\b');
-            i = i3;
         }
+
+        return super.sendKeyEvent(event);
+    }
+
+    @Override
+    public boolean commitText(CharSequence text, int newCursorPosition) {
+        if (!super.commitText(text, newCursorPosition)) {
+            return false;
+        }
+        updateText();
+        return true;
+    }
+
+    @Override
+    public boolean setComposingText(CharSequence text, int newCursorPosition) {
+        if (!super.setComposingText(text, newCursorPosition)) {
+            return false;
+        }
+        updateText();
+        return true;
+    }
+
+    @Override
+    public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+        // Workaround to capture backspace key. Ref: http://stackoverflow.com/questions>/14560344/android-backspace-in-webview-baseinputconnection
+        // and https://bugzilla.libsdl.org/show_bug.cgi?id=2265
+        if (beforeLength > 0 && afterLength == 0) {
+            // backspace(s)
+            while (beforeLength-- > 0) {
+                nativeGenerateScancodeForUnichar('\b');
+            }
+            return true;
+       }
+
+        if (!super.deleteSurroundingText(beforeLength, afterLength)) {
+            return false;
+        }
+        updateText();
+        return true;
     }
 
     protected void updateText() {
-        Editable editable = getEditable();
-        if (editable == null) {
+        final Editable content = getEditable();
+        if (content == null) {
             return;
         }
-        String string = editable.toString();
-        int iMin = Math.min(string.length(), this.mCommittedText.length());
-        int iCharCount = 0;
-        while (iCharCount < iMin) {
-            int iCodePointAt = this.mCommittedText.codePointAt(iCharCount);
-            if (iCodePointAt != string.codePointAt(iCharCount)) {
+
+        String text = content.toString();
+        int compareLength = Math.min(text.length(), mCommittedText.length());
+        int matchLength, offset;
+
+        /* Backspace over characters that are no longer in the string */
+        for (matchLength = 0; matchLength < compareLength; ) {
+            int codePoint = mCommittedText.codePointAt(matchLength);
+            if (codePoint != text.codePointAt(matchLength)) {
                 break;
-            } else {
-                iCharCount += Character.charCount(iCodePointAt);
             }
+            matchLength += Character.charCount(codePoint);
         }
-        int iCharCount2 = iCharCount;
-        while (iCharCount2 < this.mCommittedText.length()) {
-            int iCodePointAt2 = this.mCommittedText.codePointAt(iCharCount2);
+        /* FIXME: This doesn't handle graphemes, like '🌬️' */
+        for (offset = matchLength; offset < mCommittedText.length(); ) {
+            int codePoint = mCommittedText.codePointAt(offset);
             nativeGenerateScancodeForUnichar('\b');
-            iCharCount2 += Character.charCount(iCodePointAt2);
+            offset += Character.charCount(codePoint);
         }
-        if (iCharCount < string.length()) {
-            String string2 = string.subSequence(iCharCount, string.length()).toString();
+
+        if (matchLength < text.length()) {
+            String pendingText = text.subSequence(matchLength, text.length()).toString();
             if (!SDLActivity.dispatchingKeyEvent()) {
-                int iCharCount3 = 0;
-                while (iCharCount3 < string2.length()) {
-                    int iCodePointAt3 = string2.codePointAt(iCharCount3);
-                    if (iCodePointAt3 == 10 && SDLActivity.onNativeSoftReturnKey()) {
-                        return;
+                for (offset = 0; offset < pendingText.length(); ) {
+                    int codePoint = pendingText.codePointAt(offset);
+                    if (codePoint == '\n') {
+                        if (SDLActivity.onNativeSoftReturnKey()) {
+                            return;
+                        }
                     }
-                    if (iCodePointAt3 > 0 && iCodePointAt3 < 128) {
-                        nativeGenerateScancodeForUnichar((char) iCodePointAt3);
+                    /* Higher code points don't generate simulated scancodes */
+                    if (codePoint > 0 && codePoint < 128) {
+                        nativeGenerateScancodeForUnichar((char)codePoint);
                     }
-                    iCharCount3 += Character.charCount(iCodePointAt3);
+                    offset += Character.charCount(codePoint);
                 }
             }
-            nativeCommitText(string2, 0);
+            SDLInputConnection.nativeCommitText(pendingText, 0);
         }
-        this.mCommittedText = string;
+        mCommittedText = text;
     }
+
+    public static native void nativeCommitText(String text, int newCursorPosition);
+
+    public static native void nativeGenerateScancodeForUnichar(char c);
 }
+

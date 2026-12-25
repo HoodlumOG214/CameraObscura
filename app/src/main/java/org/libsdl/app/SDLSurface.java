@@ -1,6 +1,8 @@
 package org.libsdl.app;
 
+
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.graphics.Insets;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -10,10 +12,10 @@ import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
-import android.view.ScaleGestureDetector;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -21,40 +23,62 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 
-/* JADX INFO: loaded from: classes.dex */
-public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback, View.OnApplyWindowInsetsListener, View.OnKeyListener, View.OnTouchListener, SensorEventListener, ScaleGestureDetector.OnScaleGestureListener {
-    protected Display mDisplay;
-    protected float mHeight;
-    protected boolean mIsSurfaceReady;
-    protected boolean mKeyboardVisible;
+import android.view.ScaleGestureDetector;
+
+/**
+    SDLSurface. This is what we draw on, so we need to know when it's created
+    in order to do anything useful.
+
+    Because of this, that's where we set up the SDL thread
+*/
+public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
+    View.OnApplyWindowInsetsListener, View.OnKeyListener, View.OnTouchListener,
+    SensorEventListener, ScaleGestureDetector.OnScaleGestureListener {
+
+    // Sensors
     protected SensorManager mSensorManager;
-    protected float mWidth;
+    protected Display mDisplay;
+
+    // Keep track of the surface size to normalize touch events
+    protected float mWidth, mHeight;
+
+    // Is SurfaceView ready for rendering
+    protected boolean mIsSurfaceReady;
+
+    // Is on-screen keyboard visible
+    protected boolean mKeyboardVisible;
+
+    // Pinch events
     private final ScaleGestureDetector scaleGestureDetector;
 
-    @Override // android.hardware.SensorEventListener
-    public void onAccuracyChanged(Sensor sensor, int i) {
-    }
-
+    // Startup
     protected SDLSurface(Context context) {
         super(context);
         getHolder().addCallback(this);
-        this.scaleGestureDetector = new ScaleGestureDetector(context, this);
+
+        scaleGestureDetector = new ScaleGestureDetector(context, this);
+
         setFocusable(true);
         setFocusableInTouchMode(true);
         requestFocus();
         setOnApplyWindowInsetsListener(this);
         setOnKeyListener(this);
         setOnTouchListener(this);
-        this.mDisplay = ((WindowManager) context.getSystemService("window")).getDefaultDisplay();
-        this.mSensorManager = (SensorManager) context.getSystemService("sensor");
+
+        mDisplay = ((WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay();
+        mSensorManager = (SensorManager)context.getSystemService(Context.SENSOR_SERVICE);
+
         setOnGenericMotionListener(SDLActivity.getMotionListener());
-        this.mWidth = 1.0f;
-        this.mHeight = 1.0f;
-        this.mIsSurfaceReady = false;
+
+        // Some arbitrary defaults to avoid a potential division by zero
+        mWidth = 1.0f;
+        mHeight = 1.0f;
+
+        mIsSurfaceReady = false;
     }
 
     protected void handlePause() {
-        enableSensor(1, false);
+        enableSensor(Sensor.TYPE_ACCELEROMETER, false);
     }
 
     protected void handleResume() {
@@ -64,304 +88,339 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback, V
         setOnApplyWindowInsetsListener(this);
         setOnKeyListener(this);
         setOnTouchListener(this);
-        enableSensor(1, true);
+        enableSensor(Sensor.TYPE_ACCELEROMETER, true);
     }
 
     protected Surface getNativeSurface() {
         return getHolder().getSurface();
     }
 
-    @Override // android.view.SurfaceHolder.Callback
-    public void surfaceCreated(SurfaceHolder surfaceHolder) {
+    // Called when we have a valid drawing surface
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
         Log.v("SDL", "surfaceCreated()");
         SDLActivity.onNativeSurfaceCreated();
     }
 
-    @Override // android.view.SurfaceHolder.Callback
-    public void surfaceDestroyed(SurfaceHolder surfaceHolder) {
+    // Called when we lose the surface
+    @Override
+    public void surfaceDestroyed(SurfaceHolder holder) {
         Log.v("SDL", "surfaceDestroyed()");
+
+        // Transition to pause, if needed
         SDLActivity.mNextNativeState = SDLActivity.NativeState.PAUSED;
         SDLActivity.handleNativeState();
-        this.mIsSurfaceReady = false;
+
+        mIsSurfaceReady = false;
         SDLActivity.onNativeSurfaceDestroyed();
     }
 
-    /* JADX WARN: Code duplicated, block: B:33:0x00ae  */
-    /* JADX WARN: Code duplicated, block: B:35:0x00ca  */
-    /* JADX WARN: Code duplicated, block: B:37:0x00d4  */
-    /* JADX WARN: Code duplicated, block: B:39:0x00d7  */
-    /* JADX WARN: Code duplicated, block: B:41:0x00e1  */
-    /* JADX WARN: Code duplicated, block: B:55:0x0033 A[EXC_TOP_SPLITTER, SYNTHETIC] */
-    @Override // android.view.SurfaceHolder.Callback
-    public void surfaceChanged(SurfaceHolder surfaceHolder, int i, int i2, int i3) {
-        int i4;
-        int i5;
-        float f;
-        int requestedOrientation;
-        boolean z;
+    // Called when the surface is resized
+    @Override
+    public void surfaceChanged(SurfaceHolder holder,
+                               int format, int width, int height) {
         Log.v("SDL", "surfaceChanged()");
+
         if (SDLActivity.mSingleton == null) {
             return;
         }
-        this.mWidth = i2;
-        this.mHeight = i3;
-        try {
-            DisplayMetrics displayMetrics = new DisplayMetrics();
-            this.mDisplay.getRealMetrics(displayMetrics);
-            i4 = displayMetrics.widthPixels;
-            try {
-                i5 = displayMetrics.heightPixels;
-                try {
-                    f = displayMetrics.densityDpi / 160.0f;
-                } catch (Exception unused) {
-                    f = 1.0f;
-                }
-            } catch (Exception unused2) {
-                i5 = i3;
-                f = 1.0f;
-                float f2 = f;
-                int i6 = i4;
-                int i7 = i5;
-                synchronized (SDLActivity.getContext()) {
-                    SDLActivity.getContext().notifyAll();
-                    Log.v("SDL", "Window size: " + i2 + "x" + i3);
-                    Log.v("SDL", "Device size: " + i6 + "x" + i7);
-                    SDLActivity.nativeSetScreenResolution(i2, i3, i6, i7, f2, this.mDisplay.getRefreshRate());
-                    SDLActivity.onNativeResize();
-                    requestedOrientation = SDLActivity.mSingleton.getRequestedOrientation();
-                    z = requestedOrientation != 1 ? false : false;
-                    if (z) {
-                        if (((double) Math.max(this.mWidth, this.mHeight)) / ((double) Math.min(this.mWidth, this.mHeight)) < 1.2d) {
-                            Log.v("SDL", "Don't skip on such aspect-ratio. Could be a square resolution.");
-                            z = false;
-                        }
-                    }
-                    if (z) {
-                        z = false;
-                    }
-                    if (z) {
-                        Log.v("SDL", "Skip .. Surface is not ready.");
-                        this.mIsSurfaceReady = false;
-                    } else {
-                        SDLActivity.onNativeSurfaceChanged();
-                        this.mIsSurfaceReady = true;
-                        SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
-                        SDLActivity.handleNativeState();
-                    }
-                }
-            }
-        } catch (Exception unused3) {
-            i4 = i2;
+
+        mWidth = width;
+        mHeight = height;
+        int nDeviceWidth = width;
+        int nDeviceHeight = height;
+        float density = 1.0f;
+        try
+        {
+            DisplayMetrics realMetrics = new DisplayMetrics();
+            mDisplay.getRealMetrics( realMetrics );
+            nDeviceWidth = realMetrics.widthPixels;
+            nDeviceHeight = realMetrics.heightPixels;
+            // Use densityDpi instead of density to more closely match what the UI scale is
+            density = (float)realMetrics.densityDpi / 160.0f;
+        } catch(Exception ignored) {
         }
-        float f3 = f;
-        int i8 = i4;
-        int i9 = i5;
-        synchronized (SDLActivity.getContext()) {
+
+        synchronized(SDLActivity.getContext()) {
+            // In case we're waiting on a size change after going fullscreen, send a notification.
             SDLActivity.getContext().notifyAll();
         }
-        Log.v("SDL", "Window size: " + i2 + "x" + i3);
-        Log.v("SDL", "Device size: " + i8 + "x" + i9);
-        SDLActivity.nativeSetScreenResolution(i2, i3, i8, i9, f3, this.mDisplay.getRefreshRate());
+
+        Log.v("SDL", "Window size: " + width + "x" + height);
+        Log.v("SDL", "Device size: " + nDeviceWidth + "x" + nDeviceHeight);
+        SDLActivity.nativeSetScreenResolution(width, height, nDeviceWidth, nDeviceHeight, density, mDisplay.getRefreshRate());
         SDLActivity.onNativeResize();
-        requestedOrientation = SDLActivity.mSingleton.getRequestedOrientation();
-        if (requestedOrientation != 1 || requestedOrientation == 7 ? this.mWidth > this.mHeight : !((requestedOrientation != 0 && requestedOrientation != 6) || this.mWidth >= this.mHeight)) {
-            z = true;
-        }
-        if (z) {
-            if (((double) Math.max(this.mWidth, this.mHeight)) / ((double) Math.min(this.mWidth, this.mHeight)) < 1.2d) {
-                Log.v("SDL", "Don't skip on such aspect-ratio. Could be a square resolution.");
-                z = false;
+
+        // Prevent a screen distortion glitch,
+        // for instance when the device is in Landscape and a Portrait App is resumed.
+        boolean skip = false;
+        int requestedOrientation = SDLActivity.mSingleton.getRequestedOrientation();
+
+        if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT || requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT) {
+            if (mWidth > mHeight) {
+               skip = true;
+            }
+        } else if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE || requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+            if (mWidth < mHeight) {
+               skip = true;
             }
         }
-        if (z) {
-            z = false;
+
+        // Special Patch for Square Resolution: Black Berry Passport
+        if (skip) {
+           double min = Math.min(mWidth, mHeight);
+           double max = Math.max(mWidth, mHeight);
+
+           if (max / min < 1.20) {
+              Log.v("SDL", "Don't skip on such aspect-ratio. Could be a square resolution.");
+              skip = false;
+           }
         }
-        if (z) {
-            Log.v("SDL", "Skip .. Surface is not ready.");
-            this.mIsSurfaceReady = false;
-        } else {
-            SDLActivity.onNativeSurfaceChanged();
-            this.mIsSurfaceReady = true;
-            SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
-            SDLActivity.handleNativeState();
+
+        // Don't skip if we might be multi-window or have popup dialogs
+        if (skip) {
+            if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
+                skip = false;
+            }
         }
+
+        if (skip) {
+           Log.v("SDL", "Skip .. Surface is not ready.");
+           mIsSurfaceReady = false;
+           return;
+        }
+
+        /* If the surface has been previously destroyed by onNativeSurfaceDestroyed, recreate it here */
+        SDLActivity.onNativeSurfaceChanged();
+
+        /* Surface is ready */
+        mIsSurfaceReady = true;
+
+        SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
+        SDLActivity.handleNativeState();
     }
 
-    @Override // android.view.View.OnApplyWindowInsetsListener
-    public WindowInsets onApplyWindowInsets(View view, WindowInsets windowInsets) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            Insets insets = windowInsets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.systemGestures() | WindowInsets.Type.mandatorySystemGestures() | WindowInsets.Type.tappableElement() | WindowInsets.Type.displayCutout());
-            SDLActivity.onNativeInsetsChanged(insets.left, insets.right, insets.top, insets.bottom);
-            if (windowInsets.isVisible(WindowInsets.Type.ime())) {
-                if (!this.mKeyboardVisible) {
-                    this.mKeyboardVisible = true;
+    // Window inset
+    @Override
+    public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 30 /* Android 11 (R) */) {
+            Insets combined = insets.getInsets(WindowInsets.Type.systemBars() |
+                                               WindowInsets.Type.systemGestures() |
+                                               WindowInsets.Type.mandatorySystemGestures() |
+                                               WindowInsets.Type.tappableElement() |
+                                               WindowInsets.Type.displayCutout());
+
+            SDLActivity.onNativeInsetsChanged(combined.left, combined.right, combined.top, combined.bottom);
+
+            if (insets.isVisible(WindowInsets.Type.ime())) {
+                if (!mKeyboardVisible) {
+                    mKeyboardVisible = true;
                     SDLActivity.onNativeScreenKeyboardShown();
-                    return windowInsets;
                 }
-            } else if (this.mKeyboardVisible) {
-                this.mKeyboardVisible = false;
-                SDLActivity.onNativeScreenKeyboardHidden();
-            }
-        }
-        return windowInsets;
-    }
-
-    @Override // android.view.View.OnKeyListener
-    public boolean onKey(View view, int i, KeyEvent keyEvent) {
-        return SDLActivity.handleKeyEvent(view, i, keyEvent, null);
-    }
-
-    private float getNormalizedX(float f) {
-        float f2 = this.mWidth;
-        if (f2 <= 1.0f) {
-            return 0.5f;
-        }
-        return f / (f2 - 1.0f);
-    }
-
-    private float getNormalizedY(float f) {
-        float f2 = this.mHeight;
-        if (f2 <= 1.0f) {
-            return 0.5f;
-        }
-        return f / (f2 - 1.0f);
-    }
-
-    @Override // android.view.View.OnTouchListener
-    public boolean onTouch(View view, MotionEvent motionEvent) {
-        int i;
-        int i2;
-        int i3;
-        int i4;
-        int deviceId = motionEvent.getDeviceId();
-        int pointerCount = motionEvent.getPointerCount();
-        int actionMasked = motionEvent.getActionMasked();
-        int i5 = 5;
-        int i6 = 6;
-        int actionIndex = (actionMasked == 6 || actionMasked == 5) ? motionEvent.getActionIndex() : 0;
-        while (true) {
-            int toolType = motionEvent.getToolType(actionIndex);
-            if (toolType == 3) {
-                int buttonState = motionEvent.getButtonState();
-                SDLGenericMotionListener_API14 motionListener = SDLActivity.getMotionListener();
-                SDLActivity.onNativeMouse(buttonState, actionMasked, motionListener.getEventX(motionEvent, actionIndex), motionListener.getEventY(motionEvent, actionIndex), motionListener.inRelativeMode());
             } else {
-                if (toolType == 2 || toolType == 4) {
-                    int i7 = i5;
-                    int pointerId = motionEvent.getPointerId(actionIndex);
-                    float x = motionEvent.getX(actionIndex);
-                    float y = motionEvent.getY(actionIndex);
-                    float pressure = motionEvent.getPressure(actionIndex);
-                    if (pressure > 1.0f) {
-                        pressure = 1.0f;
-                    }
-                    int buttonState2 = (1 << (toolType == 2 ? 0 : 30)) | (motionEvent.getButtonState() >> 4);
-                    if ((motionEvent.getButtonState() & 4) != 0) {
-                        buttonState2 |= 8;
-                    }
-                    int i8 = actionIndex;
-                    int i9 = buttonState2;
-                    i = i8;
-                    i2 = actionMasked;
-                    i3 = i7;
-                    i4 = i6;
-                    SDLActivity.onNativePen(pointerId, SDLActivity.getMotionListener().getPenDeviceType(motionEvent.getDevice()), i9, i2, x, y, pressure);
-                } else {
-                    int pointerId2 = motionEvent.getPointerId(actionIndex);
-                    float normalizedX = getNormalizedX(motionEvent.getX(actionIndex));
-                    float normalizedY = getNormalizedY(motionEvent.getY(actionIndex));
-                    float pressure2 = motionEvent.getPressure(actionIndex);
-                    SDLActivity.onNativeTouch(deviceId, pointerId2, actionMasked, normalizedX, normalizedY, pressure2 <= 1.0f ? pressure2 : 1.0f);
+                if (mKeyboardVisible) {
+                    mKeyboardVisible = false;
+                    SDLActivity.onNativeScreenKeyboardHidden();
                 }
-                if (i2 == i4 || i2 == i3 || (actionIndex = i + 1) >= pointerCount) {
-                    break;
-                }
-                i5 = i3;
-                i6 = i4;
-                actionMasked = i2;
             }
-            i2 = actionMasked;
-            i3 = i5;
-            i4 = i6;
-            i = actionIndex;
-            if (i2 == i4) {
-                break;
-            }
-            break;
         }
-        this.scaleGestureDetector.onTouchEvent(motionEvent);
+
+        // Pass these to any child views in case they need them
+        return insets;
+    }
+
+    // Key events
+    @Override
+    public boolean onKey(View v, int keyCode, KeyEvent event) {
+        return SDLActivity.handleKeyEvent(v, keyCode, event, null);
+    }
+
+    private float getNormalizedX(float x)
+    {
+        if (mWidth <= 1) {
+            return 0.5f;
+        } else {
+            return (x / (mWidth - 1));
+        }
+    }
+
+    private float getNormalizedY(float y)
+    {
+        if (mHeight <= 1) {
+            return 0.5f;
+        } else {
+            return (y / (mHeight - 1));
+        }
+    }
+
+    // Touch events
+    @Override
+    public boolean onTouch(View v, MotionEvent event) {
+        /* Ref: http://developer.android.com/training/gestures/multi.html */
+        int touchDevId = event.getDeviceId();
+        final int pointerCount = event.getPointerCount();
+        int action = event.getActionMasked();
+        int pointerId;
+        int i = 0;
+        float x,y,p;
+
+        if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_POINTER_DOWN)
+            i = event.getActionIndex();
+
+        do {
+            int toolType = event.getToolType(i);
+
+            if (toolType == MotionEvent.TOOL_TYPE_MOUSE) {
+                int buttonState = event.getButtonState();
+                boolean relative = false;
+
+                // We need to check if we're in relative mouse mode and get the axis offset rather than the x/y values
+                // if we are. We'll leverage our existing mouse motion listener
+                SDLGenericMotionListener_API14 motionListener = SDLActivity.getMotionListener();
+                x = motionListener.getEventX(event, i);
+                y = motionListener.getEventY(event, i);
+                relative = motionListener.inRelativeMode();
+
+                SDLActivity.onNativeMouse(buttonState, action, x, y, relative);
+            } else if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                pointerId = event.getPointerId(i);
+                x = event.getX(i);
+                y = event.getY(i);
+                p = event.getPressure(i);
+                if (p > 1.0f) {
+                    // may be larger than 1.0f on some devices
+                    // see the documentation of getPressure(i)
+                    p = 1.0f;
+                }
+
+                // BUTTON_STYLUS_PRIMARY is 2^5, so shift by 4, and apply SDL_PEN_INPUT_DOWN/SDL_PEN_INPUT_ERASER_TIP
+                int buttonState = (event.getButtonState() >> 4) | (1 << (toolType == MotionEvent.TOOL_TYPE_STYLUS ? 0 : 30));
+                if ((event.getButtonState() & MotionEvent.BUTTON_TERTIARY) != 0) {
+                    buttonState |= 0x08;
+                }
+
+                SDLActivity.onNativePen(pointerId, SDLActivity.getMotionListener().getPenDeviceType(event.getDevice()), buttonState, action, x, y, p);
+            } else { // MotionEvent.TOOL_TYPE_FINGER or MotionEvent.TOOL_TYPE_UNKNOWN
+                pointerId = event.getPointerId(i);
+                x = getNormalizedX(event.getX(i));
+                y = getNormalizedY(event.getY(i));
+                p = event.getPressure(i);
+                if (p > 1.0f) {
+                    // may be larger than 1.0f on some devices
+                    // see the documentation of getPressure(i)
+                    p = 1.0f;
+                }
+
+                SDLActivity.onNativeTouch(touchDevId, pointerId, action, x, y, p);
+            }
+
+            // Non-primary up/down
+            if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_POINTER_DOWN)
+                break;
+        } while (++i < pointerCount);
+
+        scaleGestureDetector.onTouchEvent(event);
+
         return true;
     }
 
-    protected void enableSensor(int i, boolean z) {
-        if (z) {
-            SensorManager sensorManager = this.mSensorManager;
-            SDLSensorManager.registerListener(sensorManager, this, sensorManager.getDefaultSensor(i), 1);
+    // Sensor events
+    protected void enableSensor(int sensortype, boolean enabled) {
+        // TODO: This uses getDefaultSensor - what if we have >1 accels?
+        if (enabled) {
+            SDLSensorManager.registerListener(mSensorManager, this,
+                            mSensorManager.getDefaultSensor(sensortype),
+                            SensorManager.SENSOR_DELAY_GAME);
         } else {
-            SensorManager sensorManager2 = this.mSensorManager;
-            SDLSensorManager.unregisterListener(sensorManager2, this, sensorManager2.getDefaultSensor(i));
+            SDLSensorManager.unregisterListener(mSensorManager, this,
+                            mSensorManager.getDefaultSensor(sensortype));
         }
     }
 
-    @Override // android.hardware.SensorEventListener
-    public void onSensorChanged(SensorEvent sensorEvent) {
-        float f;
-        float f2;
-        if (sensorEvent.sensor.getType() == 1) {
-            int rotation = this.mDisplay.getRotation();
-            int i = 0;
-            if (rotation == 1) {
-                f = -sensorEvent.values[1];
-                f2 = sensorEvent.values[0];
-                i = 90;
-            } else if (rotation == 2) {
-                f = -sensorEvent.values[0];
-                f2 = -sensorEvent.values[1];
-                i = 180;
-            } else if (rotation != 3) {
-                f = sensorEvent.values[0];
-                f2 = sensorEvent.values[1];
-            } else {
-                f = sensorEvent.values[1];
-                f2 = -sensorEvent.values[0];
-                i = 270;
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        // TODO
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+
+            // Since we may have an orientation set, we won't receive onConfigurationChanged events.
+            // We thus should check here.
+            int newRotation;
+
+            float x, y;
+            switch (mDisplay.getRotation()) {
+                case Surface.ROTATION_0:
+                default:
+                    x = event.values[0];
+                    y = event.values[1];
+                    newRotation = 0;
+                    break;
+                case Surface.ROTATION_90:
+                    x = -event.values[1];
+                    y = event.values[0];
+                    newRotation = 90;
+                    break;
+                case Surface.ROTATION_180:
+                    x = -event.values[0];
+                    y = -event.values[1];
+                    newRotation = 180;
+                    break;
+                case Surface.ROTATION_270:
+                    x = event.values[1];
+                    y = -event.values[0];
+                    newRotation = 270;
+                    break;
             }
-            if (i != SDLActivity.mCurrentRotation) {
-                SDLActivity.mCurrentRotation = i;
-                SDLActivity.onNativeRotationChanged(i);
+
+            if (newRotation != SDLActivity.mCurrentRotation) {
+                SDLActivity.mCurrentRotation = newRotation;
+                SDLActivity.onNativeRotationChanged(newRotation);
             }
-            SDLActivity.onNativeAccel((-f) / 9.80665f, f2 / 9.80665f, sensorEvent.values[2] / 9.80665f);
+
+            SDLActivity.onNativeAccel(-x / SensorManager.GRAVITY_EARTH,
+                                      y / SensorManager.GRAVITY_EARTH,
+                                      event.values[2] / SensorManager.GRAVITY_EARTH);
+
+
         }
     }
 
-    @Override // android.view.View
-    public PointerIcon onResolvePointerIcon(MotionEvent motionEvent, int i) {
+    // Prevent android internal NullPointerException (https://github.com/libsdl-org/SDL/issues/13306)
+    @Override
+    public PointerIcon onResolvePointerIcon(MotionEvent event, int pointerIndex) {
         try {
-            return super.onResolvePointerIcon(motionEvent, i);
-        } catch (NullPointerException unused) {
+            return super.onResolvePointerIcon(event, pointerIndex);
+        } catch (NullPointerException e) {
             return null;
         }
     }
 
-    @Override // android.view.View
-    public boolean onCapturedPointerEvent(MotionEvent motionEvent) {
-        return SDLActivity.getMotionListener().onGenericMotion(this, motionEvent);
+    // Captured pointer events for API 26.
+    @Override
+    public boolean onCapturedPointerEvent(MotionEvent event)
+    {
+        return SDLActivity.getMotionListener().onGenericMotion(this, event);
     }
 
-    @Override // android.view.ScaleGestureDetector.OnScaleGestureListener
-    public boolean onScale(ScaleGestureDetector scaleGestureDetector) {
-        SDLActivity.onNativePinchUpdate(scaleGestureDetector.getScaleFactor());
+    @Override
+    public boolean onScale(ScaleGestureDetector detector) {
+        float scale = detector.getScaleFactor();
+        SDLActivity.onNativePinchUpdate(scale);
         return true;
     }
 
-    @Override // android.view.ScaleGestureDetector.OnScaleGestureListener
-    public boolean onScaleBegin(ScaleGestureDetector scaleGestureDetector) {
+    @Override
+    public boolean onScaleBegin(ScaleGestureDetector detector) {
         SDLActivity.onNativePinchStart();
         return true;
     }
 
-    @Override // android.view.ScaleGestureDetector.OnScaleGestureListener
-    public void onScaleEnd(ScaleGestureDetector scaleGestureDetector) {
+    @Override
+    public void onScaleEnd(ScaleGestureDetector detector) {
         SDLActivity.onNativePinchEnd();
     }
+
 }

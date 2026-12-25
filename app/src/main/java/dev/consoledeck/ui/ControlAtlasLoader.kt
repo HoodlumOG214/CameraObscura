@@ -1,92 +1,151 @@
-package dev.consoledeck.ui
+package com.cameraobscura
 
+import android.content.Context
+import android.content.res.AssetManager
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import dev.consoledeck.bridge.ControlAtlasSlot
+import android.graphics.BitmapFactory
+import android.util.Log
+import java.io.IOException
 import java.nio.ByteBuffer
 
-object ControlAtlasLoader {
-    // Matches libmain.so retropad slot order (0..18)
-    private val LABELS = listOf(
-        "",      // 0: touch_stick_base
-        "",      // 1: touch_stick_cap
-        "▲",     // 2: dpad_up
-        "▼",     // 3: dpad_down
-        "◀",     // 4: dpad_left
-        "▶",     // 5: dpad_right
-        "A",     // 6: button_a
-        "B",     // 7: button_b
-        "X",     // 8: button_x
-        "Y",     // 9: button_y
-        "L1",    // 10: button_l1
-        "R1",    // 11: button_r1
-        "L2",    // 12: button_l2
-        "R2",    // 13: button_r2
-        "L3",    // 14: button_l3
-        "R3",    // 15: button_r3
-        "START", // 16: button_start
-        "MAP",   // 17: button_select
-        "MENU"   // 18: hotkey_menu
+internal object ControlAtlasLoader {
+    private const val CAMERA_BASE = 38
+    private const val STYLE_BASE = 19
+    private const val STYLE_DIR = "controls/common/ffstyle/"
+    private const val TAG = "FF-Collection"
+
+    private val ICON_FILES = arrayOf(
+        "touch_stick_base.png",
+        "touch_stick_cap.png",
+        "retropad/dpad_up.png",
+        "retropad/dpad_down.png",
+        "retropad/dpad_left.png",
+        "retropad/dpad_right.png",
+        "retropad/button_a.png",
+        "retropad/button_b.png",
+        "retropad/button_x.png",
+        "retropad/button_y.png",
+        "retropad/button_l1.png",
+        "retropad/button_r1.png",
+        "retropad/button_l2.png",
+        "retropad/button_r2.png",
+        "retropad/button_l3.png",
+        "retropad/button_r3.png",
+        "retropad/button_start.png",
+        "retropad/button_select.png",
+        "retropad/hotkey_menu.png"
     )
 
-    fun buildDefaultAtlas(sizePx: Int = 96): List<ControlAtlasSlot> {
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(140, 24, 27, 34)
-            style = Paint.Style.FILL
-        }
-        val stickBasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(72, 24, 27, 34)
-            style = Paint.Style.FILL
-        }
-        val stickCapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(180, 199, 206, 219)
-            style = Paint.Style.FILL
-        }
-        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(210, 199, 206, 219)
-            style = Paint.Style.STROKE
-            strokeWidth = 4f
-        }
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textAlign = Paint.Align.CENTER
-            isFakeBoldText = true
+    private val FF1_ICONS: Array<Array<String?>> = arrayOf(
+        arrayOf("0", "stick_base", null),
+        arrayOf("1", "stick_cap", null),
+        arrayOf("6", "hand", "shutter"),
+        arrayOf("7", "camera", "camera"),
+        arrayOf("8", "run", "quickaim"),
+        arrayOf("9", "menu", "quickturn"),
+        arrayOf("10", "zoomin", "zoomin"),
+        arrayOf("11", "zoomout", "zoomout"),
+        arrayOf("12", "special", "special"),
+        arrayOf("13", "shutter", "shutter"),
+        arrayOf("16", "pause", "pause"),
+        arrayOf("17", "map", "map")
+    )
+
+    private val FF2_ICONS: Array<Array<String?>> = arrayOf(
+        arrayOf("0", "stick_base", null),
+        arrayOf("1", "stick_cap", null),
+        arrayOf("6", "hand", "switchlens"),
+        arrayOf("7", "camera", "camera"),
+        arrayOf("8", "run", "quickaim"),
+        arrayOf("9", "menu", "special"),
+        arrayOf("12", "film", "film"),
+        arrayOf("13", "shutter", "shutter"),
+        arrayOf("15", "quickturn", "quickturn"),
+        arrayOf("16", "pause", "pause"),
+        arrayOf("17", "map", "map")
+    )
+
+    @JvmStatic
+    private external fun nativeUploadControlIcon(id: Int, width: Int, height: Int, pixels: ByteArray)
+
+    fun loadAll(context: Context, gameFolder: String) {
+        val assets = context.assets
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPremultiplied = true
         }
 
-        return LABELS.mapIndexed { index, label ->
-            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            val r = sizePx / 2f
-            when (index) {
-                0 -> {
-                    canvas.drawCircle(r, r, r - 4f, stickBasePaint)
-                    canvas.drawCircle(r, r, r - 4f, ringPaint)
-                }
-                1 -> {
-                    canvas.drawCircle(r, r, r * 0.65f, stickCapPaint)
-                    canvas.drawCircle(r, r, r * 0.65f, ringPaint)
-                }
-                else -> {
-                    canvas.drawCircle(r, r, r - 4f, bgPaint)
-                    canvas.drawCircle(r, r, r - 4f, ringPaint)
-                    textPaint.textSize = if (label.length >= 4) sizePx * 0.21f else sizePx * 0.30f
-                    val y = r - (textPaint.descent() + textPaint.ascent()) / 2f
-                    canvas.drawText(label, r, y, textPaint)
+        var retropadCount = 0
+        for (i in ICON_FILES.indices) {
+            val file = ICON_FILES[i]
+            if (upload(assets, options, i, "controls/$gameFolder/$file", "controls/common/$file")) {
+                retropadCount++
+            } else {
+                Log.w(TAG, "ControlAtlasLoader: missing icon $file")
+            }
+        }
+
+        val styleIcons = if (gameFolder == "FatalFrame2") FF2_ICONS else FF1_ICONS
+        var styleCount = 0
+        for (row in styleIcons) {
+            val baseIndex = row[0]!!.toInt()
+            val normalName = row[1]
+            if (normalName != null) {
+                if (upload(assets, options, baseIndex + STYLE_BASE, "$STYLE_DIR$normalName.png")) {
+                    styleCount++
                 }
             }
-
-            val buf = ByteBuffer.allocate(bmp.byteCount)
-            bmp.copyPixelsToBuffer(buf)
-            bmp.recycle()
-
-            ControlAtlasSlot(
-                slotId = index,
-                width = sizePx,
-                height = sizePx,
-                rgba8Bytes = buf.array()
-            )
+            val cameraName = row[2]
+            if (cameraName != null) {
+                if (upload(assets, options, baseIndex + CAMERA_BASE, "$STYLE_DIR$cameraName.png")) {
+                    styleCount++
+                }
+            }
         }
+
+        Log.i(
+            TAG,
+            "ControlAtlasLoader: uploaded $retropadCount/${ICON_FILES.size} retropad and $styleCount icon-style PNGs for $gameFolder"
+        )
+    }
+
+    private fun upload(
+        assets: AssetManager,
+        options: BitmapFactory.Options,
+        id: Int,
+        vararg paths: String
+    ): Boolean {
+        var bitmap = decodeFirst(assets, options, *paths) ?: return false
+        if (bitmap.config != Bitmap.Config.ARGB_8888) {
+            val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            bitmap.recycle()
+            bitmap = copy ?: return false
+        }
+        val width = bitmap.width
+        val height = bitmap.height
+        val buffer = ByteBuffer.allocate(width * height * 4)
+        bitmap.copyPixelsToBuffer(buffer)
+        bitmap.recycle()
+        nativeUploadControlIcon(id, width, height, buffer.array())
+        return true
+    }
+
+    private fun decodeFirst(
+        assets: AssetManager,
+        options: BitmapFactory.Options,
+        vararg paths: String
+    ): Bitmap? {
+        for (path in paths) {
+            try {
+                assets.open(path).use { input ->
+                    val decoded = BitmapFactory.decodeStream(input, null, options)
+                    if (decoded != null) {
+                        return decoded
+                    }
+                }
+            } catch (_: IOException) {
+            }
+        }
+        return null
     }
 }

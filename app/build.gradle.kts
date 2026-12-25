@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.consoledeck"
+    namespace = "com.cameraobscura"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.consoledeck"
+        applicationId = "com.cameraobscura"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
