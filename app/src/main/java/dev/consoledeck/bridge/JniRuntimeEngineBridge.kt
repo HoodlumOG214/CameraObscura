@@ -1,9 +1,9 @@
 package dev.consoledeck.bridge
 
-import com.datfooldive.ffcollection.ControlAtlasLoader
-import com.datfooldive.ffcollection.GameActivity as NativeGameActivity
-import com.datfooldive.ffcollection.LayoutBar
-import com.datfooldive.ffcollection.SettingsMenu
+import com.hoodlumogxx.ffcollection.ControlAtlasLoader
+import com.hoodlumogxx.ffcollection.GameActivity as NativeGameActivity
+import com.hoodlumogxx.ffcollection.LayoutBar
+import com.hoodlumogxx.ffcollection.SettingsMenu
 
 class JniRuntimeEngineBridge : RuntimeEngineBridge {
 

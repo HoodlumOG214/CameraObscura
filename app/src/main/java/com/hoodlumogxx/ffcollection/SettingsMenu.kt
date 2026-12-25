@@ -1,4 +1,4 @@
-package com.datfooldive.ffcollection
+package com.hoodlumogxx.ffcollection
 
 object SettingsMenu {
     @JvmStatic
