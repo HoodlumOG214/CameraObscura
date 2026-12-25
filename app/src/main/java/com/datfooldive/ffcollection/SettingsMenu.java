@@ -17,7 +17,7 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /* JADX INFO: loaded from: classes.dex */
-final class SettingsMenu extends FrameLayout {
+public final class SettingsMenu extends FrameLayout {
     static final int ACCENT = -7464156;
     static final int BG_PANEL = -300937196;
     static final int BG_SCRIM = -1207959552;
@@ -85,15 +85,15 @@ final class SettingsMenu extends FrameLayout {
         void step(int i);
     }
 
-    private static native void nativeApplySettings(int i, int i2, int i3, boolean z, float f, boolean z2, int i4, int i5, int i6, boolean z3, boolean z4, float f2, int i7, float f3, int i8, boolean z5, boolean z6, float f4, boolean z7, float f5, boolean z8, float f6, int i9, boolean z9);
+    public static native void nativeApplySettings(int i, int i2, int i3, boolean z, float f, boolean z2, int i4, int i5, int i6, boolean z3, boolean z4, float f2, int i7, float f3, int i8, boolean z5, boolean z6, float f4, boolean z7, float f5, boolean z8, float f6, int i9, boolean z9);
 
-    private static native float[] nativeGetState();
+    public static native float[] nativeGetState();
 
-    private static native void nativeResetSettings();
+    public static native void nativeResetSettings();
 
-    private static native void nativeSetOpen(boolean z);
+    public static native void nativeSetOpen(boolean z);
 
-    private static native void nativeStartLayoutEdit();
+    public static native void nativeStartLayoutEdit();
 
     SettingsMenu(GameActivity gameActivity) {
         super(gameActivity);

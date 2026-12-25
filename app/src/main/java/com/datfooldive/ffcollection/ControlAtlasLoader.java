@@ -10,7 +10,7 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 
 /* JADX INFO: loaded from: classes.dex */
-final class ControlAtlasLoader {
+public final class ControlAtlasLoader {
     private static final int CAMERA_BASE = 38;
     private static final int STYLE_BASE = 19;
     private static final String STYLE_DIR = "controls/common/ffstyle/";
@@ -19,7 +19,7 @@ final class ControlAtlasLoader {
     private static final String[][] FF1_ICONS = {new String[]{"0", "stick_base", null}, new String[]{"1", "stick_cap", null}, new String[]{"6", "hand", "shutter"}, new String[]{"7", "camera", "camera"}, new String[]{"8", "run", "quickaim"}, new String[]{"9", "menu", "quickturn"}, new String[]{"10", "zoomin", "zoomin"}, new String[]{"11", "zoomout", "zoomout"}, new String[]{"12", "special", "special"}, new String[]{"13", "shutter", "shutter"}, new String[]{"16", "pause", "pause"}, new String[]{"17", "map", "map"}};
     private static final String[][] FF2_ICONS = {new String[]{"0", "stick_base", null}, new String[]{"1", "stick_cap", null}, new String[]{"6", "hand", "switchlens"}, new String[]{"7", "camera", "camera"}, new String[]{"8", "run", "quickaim"}, new String[]{"9", "menu", "special"}, new String[]{"12", "film", "film"}, new String[]{"13", "shutter", "shutter"}, new String[]{"15", "quickturn", "quickturn"}, new String[]{"16", "pause", "pause"}, new String[]{"17", "map", "map"}};
 
-    private static native void nativeUploadControlIcon(int i, int i2, int i3, byte[] bArr);
+    public static native void nativeUploadControlIcon(int i, int i2, int i3, byte[] bArr);
 
     ControlAtlasLoader() {
     }

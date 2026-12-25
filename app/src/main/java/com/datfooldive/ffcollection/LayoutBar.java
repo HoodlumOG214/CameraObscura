@@ -10,7 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /* JADX INFO: loaded from: classes.dex */
-final class LayoutBar extends LinearLayout {
+public final class LayoutBar extends LinearLayout {
     private static final int BIGGER = 2;
     private static final int CANCEL = 4;
     private static final int DONE = 5;
@@ -26,9 +26,9 @@ final class LayoutBar extends LinearLayout {
     private boolean shown;
     private final TextView smaller;
 
-    private static native void nativeAction(int i);
+    public static native void nativeAction(int i);
 
-    private static native String[] nativeState();
+    public static native String[] nativeState();
 
     LayoutBar(Context context) {
         super(context);

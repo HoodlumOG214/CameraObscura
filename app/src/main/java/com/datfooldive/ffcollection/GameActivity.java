@@ -32,9 +32,9 @@ public class GameActivity extends SDLActivity {
         return (i & 1025) == 1025 || (i & 16777232) == 16777232;
     }
 
-    private static native void nativeFlushPgo();
+    public static native void nativeFlushPgo();
 
-    private static native void nativeSetLoosePad(int i, byte[] bArr, int i2, int i3, int i4, int i5, boolean z);
+    public static native void nativeSetLoosePad(int i, byte[] bArr, int i2, int i3, int i4, int i5, boolean z);
 
     @Override // org.libsdl.app.SDLActivity
     protected String[] getLibraries() {
