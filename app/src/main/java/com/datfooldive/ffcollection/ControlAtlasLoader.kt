@@ -1,4 +1,4 @@
-package com.hoodlumogxx.ffcollection
+package com.datfooldive.ffcollection
 
 object ControlAtlasLoader {
     @JvmStatic

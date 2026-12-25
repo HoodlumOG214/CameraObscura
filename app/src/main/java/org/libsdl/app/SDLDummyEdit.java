@@ -1,18 +1,20 @@
 package org.libsdl.app;
 
-import android.content.*;
-import android.text.InputType;
-import android.view.*;
+import android.content.Context;
+import android.view.KeyEvent;
+import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 
-/* This is a fake invisible editor view that receives the input and defines the
- * pan&scan region
- */
-public class SDLDummyEdit extends View implements View.OnKeyListener
-{
+/* JADX INFO: loaded from: classes.dex */
+public class SDLDummyEdit extends View implements View.OnKeyListener {
     InputConnection ic;
     int input_type;
+
+    @Override // android.view.View
+    public boolean onCheckIsTextEditor() {
+        return true;
+    }
 
     SDLDummyEdit(Context context) {
         super(context);
@@ -21,46 +23,28 @@ public class SDLDummyEdit extends View implements View.OnKeyListener
         setOnKeyListener(this);
     }
 
-    void setInputType(int input_type) {
-        this.input_type = input_type;
+    void setInputType(int i) {
+        this.input_type = i;
     }
 
-    @Override
-    public boolean onCheckIsTextEditor() {
-        return true;
+    @Override // android.view.View.OnKeyListener
+    public boolean onKey(View view, int i, KeyEvent keyEvent) {
+        return SDLActivity.handleKeyEvent(view, i, keyEvent, this.ic);
     }
 
-    @Override
-    public boolean onKey(View v, int keyCode, KeyEvent event) {
-        return SDLActivity.handleKeyEvent(v, keyCode, event, ic);
-    }
-
-    //
-    @Override
-    public boolean onKeyPreIme (int keyCode, KeyEvent event) {
-        // As seen on StackOverflow: http://stackoverflow.com/questions/7634346/keyboard-hide-event
-        // FIXME: Discussion at http://bugzilla.libsdl.org/show_bug.cgi?id=1639
-        // FIXME: This is not a 100% effective solution to the problem of detecting if the keyboard is showing or not
-        // FIXME: A more effective solution would be to assume our Layout to be RelativeLayout or LinearLayout
-        // FIXME: And determine the keyboard presence doing this: http://stackoverflow.com/questions/2150078/how-to-check-visibility-of-software-keyboard-in-android
-        // FIXME: An even more effective way would be if Android provided this out of the box, but where would the fun be in that :)
-        if (event.getAction()==KeyEvent.ACTION_UP && keyCode == KeyEvent.KEYCODE_BACK) {
-            if (SDLActivity.mTextEdit != null && SDLActivity.mTextEdit.getVisibility() == View.VISIBLE) {
-                SDLActivity.onNativeKeyboardFocusLost();
-            }
+    @Override // android.view.View
+    public boolean onKeyPreIme(int i, KeyEvent keyEvent) {
+        if (keyEvent.getAction() == 1 && i == 4 && SDLActivity.mTextEdit != null && SDLActivity.mTextEdit.getVisibility() == 0) {
+            SDLActivity.onNativeKeyboardFocusLost();
         }
-        return super.onKeyPreIme(keyCode, event);
+        return super.onKeyPreIme(i, keyEvent);
     }
 
-    @Override
-    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
-        ic = new SDLInputConnection(this, true);
-
-        outAttrs.inputType = input_type;
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI |
-                              EditorInfo.IME_FLAG_NO_FULLSCREEN /* API 11 */;
-
-        return ic;
+    @Override // android.view.View
+    public InputConnection onCreateInputConnection(EditorInfo editorInfo) {
+        this.ic = new SDLInputConnection(this, true);
+        editorInfo.inputType = this.input_type;
+        editorInfo.imeOptions = 301989888;
+        return this.ic;
     }
 }
-

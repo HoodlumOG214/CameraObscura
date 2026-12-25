@@ -2,20 +2,33 @@ package org.libsdl.app;
 
 import android.hardware.usb.UsbDevice;
 
-interface HIDDevice
-{
-    public int getId();
-    public int getVendorId();
-    public int getProductId();
-    public String getSerialNumber();
-    public int getVersion();
-    public String getManufacturerName();
-    public String getProductName();
-    public UsbDevice getDevice();
-    public boolean open();
-    public int writeReport(byte[] report, boolean feature);
-    public boolean readReport(byte[] report, boolean feature);
-    public void setFrozen(boolean frozen);
-    public void close();
-    public void shutdown();
+/* JADX INFO: loaded from: classes.dex */
+interface HIDDevice {
+    void close();
+
+    UsbDevice getDevice();
+
+    int getId();
+
+    String getManufacturerName();
+
+    int getProductId();
+
+    String getProductName();
+
+    String getSerialNumber();
+
+    int getVendorId();
+
+    int getVersion();
+
+    boolean open();
+
+    boolean readReport(byte[] bArr, boolean z);
+
+    void setFrozen(boolean z);
+
+    void shutdown();
+
+    int writeReport(byte[] bArr, boolean z);
 }

@@ -1,278 +1,181 @@
 package org.libsdl.app;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
-import android.bluetooth.BluetoothProfile;
-import android.os.Build;
-import android.util.Log;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
-import android.hardware.usb.*;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-
+import android.util.Log;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 
+/* JADX INFO: loaded from: classes.dex */
 public class HIDDeviceManager {
-    private static final String TAG = "hidapi";
     private static final String ACTION_USB_PERMISSION = "org.libsdl.app.USB_PERMISSION";
-
+    private static final String TAG = "hidapi";
     private static HIDDeviceManager sManager;
-    private static int sManagerRefCount = 0;
+    private static int sManagerRefCount;
+    private BluetoothManager mBluetoothManager;
+    private Context mContext;
+    private Handler mHandler;
+    private boolean mIsChromebook;
+    private List<BluetoothDevice> mLastBluetoothDevices;
+    private int mNextDeviceId;
+    private SharedPreferences mSharedPreferences;
+    private UsbManager mUsbManager;
+    private HashMap<Integer, HIDDevice> mDevicesById = new HashMap<>();
+    private HashMap<BluetoothDevice, HIDDeviceBLESteamController> mBluetoothDevices = new HashMap<>();
+    private final BroadcastReceiver mUsbBroadcast = new BroadcastReceiver() { // from class: org.libsdl.app.HIDDeviceManager.1
+        @Override // android.content.BroadcastReceiver
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            if (action.equals("android.hardware.usb.action.USB_DEVICE_ATTACHED")) {
+                HIDDeviceManager.this.handleUsbDeviceAttached((UsbDevice) intent.getParcelableExtra("device"));
+            } else if (action.equals("android.hardware.usb.action.USB_DEVICE_DETACHED")) {
+                HIDDeviceManager.this.handleUsbDeviceDetached((UsbDevice) intent.getParcelableExtra("device"));
+            } else if (action.equals(HIDDeviceManager.ACTION_USB_PERMISSION)) {
+                HIDDeviceManager.this.handleUsbDevicePermission((UsbDevice) intent.getParcelableExtra("device"), intent.getBooleanExtra("permission", false));
+            }
+        }
+    };
+    private final BroadcastReceiver mBluetoothBroadcast = new BroadcastReceiver() { // from class: org.libsdl.app.HIDDeviceManager.2
+        @Override // android.content.BroadcastReceiver
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            if (action.equals("android.bluetooth.device.action.ACL_CONNECTED")) {
+                BluetoothDevice bluetoothDevice = (BluetoothDevice) intent.getParcelableExtra("android.bluetooth.device.extra.DEVICE");
+                Log.d(HIDDeviceManager.TAG, "Bluetooth device connected: " + bluetoothDevice);
+                if (HIDDeviceManager.this.isSteamController(bluetoothDevice)) {
+                    HIDDeviceManager.this.connectBluetoothDevice(bluetoothDevice);
+                }
+            }
+            if (action.equals("android.bluetooth.device.action.ACL_DISCONNECTED")) {
+                BluetoothDevice bluetoothDevice2 = (BluetoothDevice) intent.getParcelableExtra("android.bluetooth.device.extra.DEVICE");
+                Log.d(HIDDeviceManager.TAG, "Bluetooth device disconnected: " + bluetoothDevice2);
+                HIDDeviceManager.this.disconnectBluetoothDevice(bluetoothDevice2);
+            }
+        }
+    };
 
-    static public HIDDeviceManager acquire(Context context) {
+    private native void HIDDeviceRegisterCallback();
+
+    private native void HIDDeviceReleaseCallback();
+
+    native void HIDDeviceConnected(int i, String str, int i2, int i3, String str2, int i4, String str3, String str4, int i5, int i6, int i7, int i8, boolean z, int i9);
+
+    native void HIDDeviceDisconnected(int i);
+
+    native void HIDDeviceInputReport(int i, byte[] bArr);
+
+    native void HIDDeviceOpenPending(int i);
+
+    native void HIDDeviceOpenResult(int i, boolean z);
+
+    native void HIDDeviceReportResponse(int i, byte[] bArr);
+
+    public static HIDDeviceManager acquire(Context context) {
         if (sManagerRefCount == 0) {
             sManager = new HIDDeviceManager(context);
         }
-        ++sManagerRefCount;
+        sManagerRefCount++;
         return sManager;
     }
 
-    static public void release(HIDDeviceManager manager) {
-        if (manager == sManager) {
-            --sManagerRefCount;
-            if (sManagerRefCount == 0) {
-                sManager.close();
+    public static void release(HIDDeviceManager hIDDeviceManager) {
+        HIDDeviceManager hIDDeviceManager2 = sManager;
+        if (hIDDeviceManager == hIDDeviceManager2) {
+            int i = sManagerRefCount - 1;
+            sManagerRefCount = i;
+            if (i == 0) {
+                hIDDeviceManager2.close();
                 sManager = null;
             }
         }
     }
 
-    private Context mContext;
-    private HashMap<Integer, HIDDevice> mDevicesById = new HashMap<Integer, HIDDevice>();
-    private HashMap<BluetoothDevice, HIDDeviceBLESteamController> mBluetoothDevices = new HashMap<BluetoothDevice, HIDDeviceBLESteamController>();
-    private int mNextDeviceId = 0;
-    private SharedPreferences mSharedPreferences = null;
-    private boolean mIsChromebook = false;
-    private UsbManager mUsbManager;
-    private Handler mHandler;
-    private BluetoothManager mBluetoothManager;
-    private List<BluetoothDevice> mLastBluetoothDevices;
-
-    private final BroadcastReceiver mUsbBroadcast = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            String action = intent.getAction();
-            if (action.equals(UsbManager.ACTION_USB_DEVICE_ATTACHED)) {
-                UsbDevice usbDevice = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-                handleUsbDeviceAttached(usbDevice);
-            } else if (action.equals(UsbManager.ACTION_USB_DEVICE_DETACHED)) {
-                UsbDevice usbDevice = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-                handleUsbDeviceDetached(usbDevice);
-            } else if (action.equals(HIDDeviceManager.ACTION_USB_PERMISSION)) {
-                UsbDevice usbDevice = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-                handleUsbDevicePermission(usbDevice, intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false));
-            }
-        }
-    };
-
-    private final BroadcastReceiver mBluetoothBroadcast = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            String action = intent.getAction();
-            // Bluetooth device was connected. If it was a Steam Controller, handle it
-            if (action.equals(BluetoothDevice.ACTION_ACL_CONNECTED)) {
-                BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-                Log.d(TAG, "Bluetooth device connected: " + device);
-
-                if (isSteamController(device)) {
-                    connectBluetoothDevice(device);
-                }
-            }
-
-            // Bluetooth device was disconnected, remove from controller manager (if any)
-            if (action.equals(BluetoothDevice.ACTION_ACL_DISCONNECTED)) {
-                BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-                Log.d(TAG, "Bluetooth device disconnected: " + device);
-
-                disconnectBluetoothDevice(device);
-            }
-        }
-    };
-
-    private HIDDeviceManager(final Context context) {
-        mContext = context;
-
+    private HIDDeviceManager(Context context) {
+        this.mNextDeviceId = 0;
+        this.mSharedPreferences = null;
+        this.mIsChromebook = false;
+        this.mContext = context;
         HIDDeviceRegisterCallback();
-
-        mSharedPreferences = mContext.getSharedPreferences("hidapi", Context.MODE_PRIVATE);
-        mIsChromebook = SDLActivity.isChromebook();
-
-//        if (shouldClear) {
-//            SharedPreferences.Editor spedit = mSharedPreferences.edit();
-//            spedit.clear();
-//            spedit.apply();
-//        }
-//        else
-        {
-            mNextDeviceId = mSharedPreferences.getInt("next_device_id", 0);
-        }
+        this.mSharedPreferences = this.mContext.getSharedPreferences(TAG, 0);
+        this.mIsChromebook = SDLActivity.isChromebook();
+        this.mNextDeviceId = this.mSharedPreferences.getInt("next_device_id", 0);
     }
 
     Context getContext() {
-        return mContext;
+        return this.mContext;
     }
 
-    int getDeviceIDForIdentifier(String identifier) {
-        SharedPreferences.Editor spedit = mSharedPreferences.edit();
-
-        int result = mSharedPreferences.getInt(identifier, 0);
-        if (result == 0) {
-            result = mNextDeviceId++;
-            spedit.putInt("next_device_id", mNextDeviceId);
+    int getDeviceIDForIdentifier(String str) {
+        SharedPreferences.Editor editorEdit = this.mSharedPreferences.edit();
+        int i = this.mSharedPreferences.getInt(str, 0);
+        if (i == 0) {
+            i = this.mNextDeviceId;
+            int i2 = i + 1;
+            this.mNextDeviceId = i2;
+            editorEdit.putInt("next_device_id", i2);
         }
-
-        spedit.putInt(identifier, result);
-        spedit.apply();
-        return result;
+        editorEdit.putInt(str, i);
+        editorEdit.apply();
+        return i;
     }
 
     private void initializeUSB() {
-        mUsbManager = (UsbManager)mContext.getSystemService(Context.USB_SERVICE);
-        if (mUsbManager == null) {
+        UsbManager usbManager = (UsbManager) this.mContext.getSystemService("usb");
+        this.mUsbManager = usbManager;
+        if (usbManager == null) {
             return;
         }
-
-        /*
-        // Logging
-        for (UsbDevice device : mUsbManager.getDeviceList().values()) {
-            Log.i(TAG,"Path: " + device.getDeviceName());
-            Log.i(TAG,"Manufacturer: " + device.getManufacturerName());
-            Log.i(TAG,"Product: " + device.getProductName());
-            Log.i(TAG,"ID: " + device.getDeviceId());
-            Log.i(TAG,"Class: " + device.getDeviceClass());
-            Log.i(TAG,"Protocol: " + device.getDeviceProtocol());
-            Log.i(TAG,"Vendor ID " + device.getVendorId());
-            Log.i(TAG,"Product ID: " + device.getProductId());
-            Log.i(TAG,"Interface count: " + device.getInterfaceCount());
-            Log.i(TAG,"---------------------------------------");
-
-            // Get interface details
-            for (int index = 0; index < device.getInterfaceCount(); index++) {
-                UsbInterface mUsbInterface = device.getInterface(index);
-                Log.i(TAG,"  *****     *****");
-                Log.i(TAG,"  Interface index: " + index);
-                Log.i(TAG,"  Interface ID: " + mUsbInterface.getId());
-                Log.i(TAG,"  Interface class: " + mUsbInterface.getInterfaceClass());
-                Log.i(TAG,"  Interface subclass: " + mUsbInterface.getInterfaceSubclass());
-                Log.i(TAG,"  Interface protocol: " + mUsbInterface.getInterfaceProtocol());
-                Log.i(TAG,"  Endpoint count: " + mUsbInterface.getEndpointCount());
-
-                // Get endpoint details
-                for (int epi = 0; epi < mUsbInterface.getEndpointCount(); epi++)
-                {
-                    UsbEndpoint mEndpoint = mUsbInterface.getEndpoint(epi);
-                    Log.i(TAG,"    ++++   ++++   ++++");
-                    Log.i(TAG,"    Endpoint index: " + epi);
-                    Log.i(TAG,"    Attributes: " + mEndpoint.getAttributes());
-                    Log.i(TAG,"    Direction: " + mEndpoint.getDirection());
-                    Log.i(TAG,"    Number: " + mEndpoint.getEndpointNumber());
-                    Log.i(TAG,"    Interval: " + mEndpoint.getInterval());
-                    Log.i(TAG,"    Packet size: " + mEndpoint.getMaxPacketSize());
-                    Log.i(TAG,"    Type: " + mEndpoint.getType());
-                }
-            }
-        }
-        Log.i(TAG," No more devices connected.");
-        */
-
-        // Register for USB broadcasts and permission completions
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
-        filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
-        filter.addAction(HIDDeviceManager.ACTION_USB_PERMISSION);
-        if (Build.VERSION.SDK_INT >= 33) { /* Android 13.0 (TIRAMISU) */
-            mContext.registerReceiver(mUsbBroadcast, filter, Context.RECEIVER_EXPORTED);
+        IntentFilter intentFilter = new IntentFilter();
+        intentFilter.addAction("android.hardware.usb.action.USB_DEVICE_ATTACHED");
+        intentFilter.addAction("android.hardware.usb.action.USB_DEVICE_DETACHED");
+        intentFilter.addAction(ACTION_USB_PERMISSION);
+        if (Build.VERSION.SDK_INT >= 33) {
+            this.mContext.registerReceiver(this.mUsbBroadcast, intentFilter, 2);
         } else {
-            mContext.registerReceiver(mUsbBroadcast, filter);
+            this.mContext.registerReceiver(this.mUsbBroadcast, intentFilter);
         }
-
-        for (UsbDevice usbDevice : mUsbManager.getDeviceList().values()) {
-            handleUsbDeviceAttached(usbDevice);
+        Iterator<UsbDevice> it = this.mUsbManager.getDeviceList().values().iterator();
+        while (it.hasNext()) {
+            handleUsbDeviceAttached(it.next());
         }
     }
 
     UsbManager getUSBManager() {
-        return mUsbManager;
+        return this.mUsbManager;
     }
 
     private void shutdownUSB() {
         try {
-            mContext.unregisterReceiver(mUsbBroadcast);
-        } catch (Exception e) {
-            // We may not have registered, that's okay
+            this.mContext.unregisterReceiver(this.mUsbBroadcast);
+        } catch (Exception unused) {
         }
     }
 
     private boolean isHIDDeviceInterface(UsbDevice usbDevice, UsbInterface usbInterface) {
-        if (usbInterface.getInterfaceClass() == UsbConstants.USB_CLASS_HID) {
-            return true;
-        }
-        if (isXbox360Controller(usbDevice, usbInterface) || isXboxOneController(usbDevice, usbInterface)) {
-            return true;
-        }
-        return false;
+        return usbInterface.getInterfaceClass() == 3 || isXbox360Controller(usbDevice, usbInterface) || isXboxOneController(usbDevice, usbInterface);
     }
 
     private boolean isXbox360Controller(UsbDevice usbDevice, UsbInterface usbInterface) {
-        final int XB360_IFACE_SUBCLASS = 93;
-        final int XB360_IFACE_PROTOCOL = 1; // Wired
-        final int XB360W_IFACE_PROTOCOL = 129; // Wireless
-        final int[] SUPPORTED_VENDORS = {
-            0x0079, // GPD Win 2
-            0x0351, // CRKD
-            0x044f, // Thrustmaster
-            0x045e, // Microsoft
-            0x046d, // Logitech
-            0x056e, // Elecom
-            0x06a3, // Saitek
-            0x0738, // Mad Catz
-            0x07ff, // Mad Catz
-            0x0e6f, // PDP
-            0x0f0d, // Hori
-            0x1038, // SteelSeries
-            0x10f5, // Turtle Beach
-            0x11c9, // Nacon
-            0x1209, // Generic
-            0x12ab, // Unknown
-            0x1430, // RedOctane
-            0x146b, // BigBen
-            0x1532, // Razer Sabertooth
-            0x15e4, // Numark
-            0x162e, // Joytech
-            0x1689, // Razer Onza
-            0x1949, // Lab126, Inc.
-            0x1bad, // Harmonix
-            0x20d6, // PowerA
-            0x24c6, // PowerA
-            0x2c22, // Qanba
-            0x2dc8, // 8BitDo
-            0x3537, // GameSir
-            0x3651, // CRKD
-            0x37d7, // Flydigi
-            0x3958, // Red Octane Games
-            0x9886, // ASTRO Gaming
-        };
-
-        if (usbInterface.getInterfaceClass() == UsbConstants.USB_CLASS_VENDOR_SPEC &&
-            usbInterface.getInterfaceSubclass() == XB360_IFACE_SUBCLASS &&
-            (usbInterface.getInterfaceProtocol() == XB360_IFACE_PROTOCOL ||
-             usbInterface.getInterfaceProtocol() == XB360W_IFACE_PROTOCOL)) {
-            int vendor_id = usbDevice.getVendorId();
-            for (int supportedVid : SUPPORTED_VENDORS) {
-                if (vendor_id == supportedVid) {
+        int[] iArr = {121, 849, 1103, 1118, 1133, 1390, 1699, 1848, 2047, 3695, 3853, 4152, 4341, 4553, 4617, 4779, 5168, 5227, 5426, 5604, 5678, 5769, 6473, 7085, 8406, 9414, 11298, 11720, 13623, 13905, 14295, 14680, 39046};
+        if (usbInterface.getInterfaceClass() == 255 && usbInterface.getInterfaceSubclass() == 93 && (usbInterface.getInterfaceProtocol() == 1 || usbInterface.getInterfaceProtocol() == 129)) {
+            int vendorId = usbDevice.getVendorId();
+            for (int i = 0; i < 33; i++) {
+                if (vendorId == iArr[i]) {
                     return true;
                 }
             }
@@ -281,40 +184,11 @@ public class HIDDeviceManager {
     }
 
     private boolean isXboxOneController(UsbDevice usbDevice, UsbInterface usbInterface) {
-        final int XB1_IFACE_SUBCLASS = 71;
-        final int XB1_IFACE_PROTOCOL = 208;
-        final int[] SUPPORTED_VENDORS = {
-            0x0351, // CRKD
-            0x03f0, // HP
-            0x044f, // Thrustmaster
-            0x045e, // Microsoft
-            0x0738, // Mad Catz
-            0x0b05, // ASUS
-            0x0e6f, // PDP
-            0x0f0d, // Hori
-            0x10f5, // Turtle Beach
-            0x1209, // Generic
-            0x1532, // Razer Wildcat
-            0x20d6, // PowerA
-            0x24c6, // PowerA
-            0x294b, // Snakebyte
-            0x2dc8, // 8BitDo
-            0x2e24, // Hyperkin
-            0x2e95, // SCUF
-            0x3285, // Nacon
-            0x3537, // GameSir
-            0x3651, // CRKD
-            0x366c, // ByoWave
-            0x3958, // Red Octane Games
-        };
-
-        if (usbInterface.getId() == 0 &&
-            usbInterface.getInterfaceClass() == UsbConstants.USB_CLASS_VENDOR_SPEC &&
-            usbInterface.getInterfaceSubclass() == XB1_IFACE_SUBCLASS &&
-            usbInterface.getInterfaceProtocol() == XB1_IFACE_PROTOCOL) {
-            int vendor_id = usbDevice.getVendorId();
-            for (int supportedVid : SUPPORTED_VENDORS) {
-                if (vendor_id == supportedVid) {
+        int[] iArr = {849, 1008, 1103, 1118, 1848, 2821, 3695, 3853, 4341, 4617, 5426, 8406, 9414, 10571, 11720, 11812, 11925, 12933, 13623, 13905, 13932, 14680};
+        if (usbInterface.getId() == 0 && usbInterface.getInterfaceClass() == 255 && usbInterface.getInterfaceSubclass() == 71 && usbInterface.getInterfaceProtocol() == 208) {
+            int vendorId = usbDevice.getVendorId();
+            for (int i = 0; i < 22; i++) {
+                if (vendorId == iArr[i]) {
                     return true;
                 }
             }
@@ -322,229 +196,181 @@ public class HIDDeviceManager {
         return false;
     }
 
-    private void handleUsbDeviceAttached(UsbDevice usbDevice) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void handleUsbDeviceAttached(UsbDevice usbDevice) {
         connectHIDDeviceUSB(usbDevice);
     }
 
-    private void handleUsbDeviceDetached(UsbDevice usbDevice) {
-        List<Integer> devices = new ArrayList<Integer>();
-        for (HIDDevice device : mDevicesById.values()) {
-            if (usbDevice.equals(device.getDevice())) {
-                devices.add(device.getId());
+    /* JADX INFO: Access modifiers changed from: private */
+    public void handleUsbDeviceDetached(UsbDevice usbDevice) {
+        ArrayList arrayList = new ArrayList();
+        for (HIDDevice hIDDevice : this.mDevicesById.values()) {
+            if (usbDevice.equals(hIDDevice.getDevice())) {
+                arrayList.add(Integer.valueOf(hIDDevice.getId()));
             }
         }
-        for (int id : devices) {
-            HIDDevice device = mDevicesById.get(id);
-            mDevicesById.remove(id);
-            device.shutdown();
-            HIDDeviceDisconnected(id);
+        Iterator it = arrayList.iterator();
+        while (it.hasNext()) {
+            int iIntValue = ((Integer) it.next()).intValue();
+            HIDDevice hIDDevice2 = this.mDevicesById.get(Integer.valueOf(iIntValue));
+            this.mDevicesById.remove(Integer.valueOf(iIntValue));
+            hIDDevice2.shutdown();
+            HIDDeviceDisconnected(iIntValue);
         }
     }
 
-    private void handleUsbDevicePermission(UsbDevice usbDevice, boolean permission_granted) {
-        for (HIDDevice device : mDevicesById.values()) {
-            if (usbDevice.equals(device.getDevice())) {
-                boolean opened = false;
-                if (permission_granted) {
-                    opened = device.open();
-                }
-                HIDDeviceOpenResult(device.getId(), opened);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void handleUsbDevicePermission(UsbDevice usbDevice, boolean z) {
+        for (HIDDevice hIDDevice : this.mDevicesById.values()) {
+            if (usbDevice.equals(hIDDevice.getDevice())) {
+                HIDDeviceOpenResult(hIDDevice.getId(), z ? hIDDevice.open() : false);
             }
         }
     }
 
     private void connectHIDDeviceUSB(UsbDevice usbDevice) {
+        int i;
         synchronized (this) {
-            int interface_mask = 0;
-            for (int interface_index = 0; interface_index < usbDevice.getInterfaceCount(); interface_index++) {
-                UsbInterface usbInterface = usbDevice.getInterface(interface_index);
+            int i2 = 0;
+            int i3 = 0;
+            while (i2 < usbDevice.getInterfaceCount()) {
+                UsbInterface usbInterface = usbDevice.getInterface(i2);
                 if (isHIDDeviceInterface(usbDevice, usbInterface)) {
-                    // Check to see if we've already added this interface
-                    // This happens with the Xbox Series X controller which has a duplicate interface 0, which is inactive
-                    int interface_id = usbInterface.getId();
-                    if ((interface_mask & (1 << interface_id)) != 0) {
-                        continue;
+                    int id = 1 << usbInterface.getId();
+                    if ((i3 & id) != 0) {
+                        i = i2;
+                    } else {
+                        int i4 = i3 | id;
+                        HIDDeviceUSB hIDDeviceUSB = new HIDDeviceUSB(this, usbDevice, i2);
+                        int i5 = i2;
+                        int id2 = hIDDeviceUSB.getId();
+                        this.mDevicesById.put(Integer.valueOf(id2), hIDDeviceUSB);
+                        i = i5;
+                        HIDDeviceConnected(id2, hIDDeviceUSB.getIdentifier(), hIDDeviceUSB.getVendorId(), hIDDeviceUSB.getProductId(), hIDDeviceUSB.getSerialNumber(), hIDDeviceUSB.getVersion(), hIDDeviceUSB.getManufacturerName(), hIDDeviceUSB.getProductName(), usbInterface.getId(), usbInterface.getInterfaceClass(), usbInterface.getInterfaceSubclass(), usbInterface.getInterfaceProtocol(), false, 0);
+                        i3 = i4;
                     }
-                    interface_mask |= (1 << interface_id);
-
-                    HIDDeviceUSB device = new HIDDeviceUSB(this, usbDevice, interface_index);
-                    int id = device.getId();
-                    mDevicesById.put(id, device);
-                    HIDDeviceConnected(id, device.getIdentifier(), device.getVendorId(), device.getProductId(), device.getSerialNumber(), device.getVersion(), device.getManufacturerName(), device.getProductName(), usbInterface.getId(), usbInterface.getInterfaceClass(), usbInterface.getInterfaceSubclass(), usbInterface.getInterfaceProtocol(), false, 0);
+                } else {
+                    i = i2;
                 }
+                i2 = i + 1;
             }
         }
     }
 
     private void initializeBluetooth() {
+        BluetoothAdapter adapter;
         Log.d(TAG, "Initializing Bluetooth");
-
-        if (Build.VERSION.SDK_INT >= 31 /* Android 12  */ &&
-            mContext.getPackageManager().checkPermission(android.Manifest.permission.BLUETOOTH_CONNECT, mContext.getPackageName()) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT >= 31 && this.mContext.getPackageManager().checkPermission("android.permission.BLUETOOTH_CONNECT", this.mContext.getPackageName()) != 0) {
             Log.d(TAG, "Couldn't initialize Bluetooth, missing android.permission.BLUETOOTH_CONNECT");
             return;
         }
-
-        if (Build.VERSION.SDK_INT <= 30 /* Android 11.0 (R) */ &&
-            mContext.getPackageManager().checkPermission(android.Manifest.permission.BLUETOOTH, mContext.getPackageName()) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT <= 30 && this.mContext.getPackageManager().checkPermission("android.permission.BLUETOOTH", this.mContext.getPackageName()) != 0) {
             Log.d(TAG, "Couldn't initialize Bluetooth, missing android.permission.BLUETOOTH");
             return;
         }
-
-        if (!mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
+        if (!this.mContext.getPackageManager().hasSystemFeature("android.hardware.bluetooth_le")) {
             Log.d(TAG, "Couldn't initialize Bluetooth, this version of Android does not support Bluetooth LE");
             return;
         }
-
-        // Find bonded bluetooth controllers and create SteamControllers for them
-        mBluetoothManager = (BluetoothManager)mContext.getSystemService(Context.BLUETOOTH_SERVICE);
-        if (mBluetoothManager == null) {
-            // This device doesn't support Bluetooth.
+        BluetoothManager bluetoothManager = (BluetoothManager) this.mContext.getSystemService("bluetooth");
+        this.mBluetoothManager = bluetoothManager;
+        if (bluetoothManager == null || (adapter = bluetoothManager.getAdapter()) == null) {
             return;
         }
-
-        BluetoothAdapter btAdapter = mBluetoothManager.getAdapter();
-        if (btAdapter == null) {
-            // This device has Bluetooth support in the codebase, but has no available adapters.
-            return;
-        }
-
-        // Get our bonded devices.
-        for (BluetoothDevice device : btAdapter.getBondedDevices()) {
-
-            Log.d(TAG, "Bluetooth device available: " + device);
-            if (isSteamController(device)) {
-                connectBluetoothDevice(device);
+        for (BluetoothDevice bluetoothDevice : adapter.getBondedDevices()) {
+            Log.d(TAG, "Bluetooth device available: " + bluetoothDevice);
+            if (isSteamController(bluetoothDevice)) {
+                connectBluetoothDevice(bluetoothDevice);
             }
-
         }
-
-        // NOTE: These don't work on Chromebooks, to my undying dismay.
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
-        filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-        if (Build.VERSION.SDK_INT >= 33) { /* Android 13.0 (TIRAMISU) */
-            mContext.registerReceiver(mBluetoothBroadcast, filter, Context.RECEIVER_EXPORTED);
+        IntentFilter intentFilter = new IntentFilter();
+        intentFilter.addAction("android.bluetooth.device.action.ACL_CONNECTED");
+        intentFilter.addAction("android.bluetooth.device.action.ACL_DISCONNECTED");
+        if (Build.VERSION.SDK_INT >= 33) {
+            this.mContext.registerReceiver(this.mBluetoothBroadcast, intentFilter, 2);
         } else {
-            mContext.registerReceiver(mBluetoothBroadcast, filter);
+            this.mContext.registerReceiver(this.mBluetoothBroadcast, intentFilter);
         }
-
-        if (mIsChromebook) {
-            mHandler = new Handler(Looper.getMainLooper());
-            mLastBluetoothDevices = new ArrayList<BluetoothDevice>();
-
-            // final HIDDeviceManager finalThis = this;
-            // mHandler.postDelayed(new Runnable() {
-            //     @Override
-            //     public void run() {
-            //         finalThis.chromebookConnectionHandler();
-            //     }
-            // }, 5000);
+        if (this.mIsChromebook) {
+            this.mHandler = new Handler(Looper.getMainLooper());
+            this.mLastBluetoothDevices = new ArrayList();
         }
     }
 
     private void shutdownBluetooth() {
         try {
-            mContext.unregisterReceiver(mBluetoothBroadcast);
-        } catch (Exception e) {
-            // We may not have registered, that's okay
+            this.mContext.unregisterReceiver(this.mBluetoothBroadcast);
+        } catch (Exception unused) {
         }
     }
 
-    // Chromebooks do not pass along ACTION_ACL_CONNECTED / ACTION_ACL_DISCONNECTED properly.
-    // This function provides a sort of dummy version of that, watching for changes in the
-    // connected devices and attempting to add controllers as things change.
     void chromebookConnectionHandler() {
-        if (!mIsChromebook) {
-            return;
-        }
-
-        ArrayList<BluetoothDevice> disconnected = new ArrayList<BluetoothDevice>();
-        ArrayList<BluetoothDevice> connected = new ArrayList<BluetoothDevice>();
-
-        List<BluetoothDevice> currentConnected = mBluetoothManager.getConnectedDevices(BluetoothProfile.GATT);
-
-        for (BluetoothDevice bluetoothDevice : currentConnected) {
-            if (!mLastBluetoothDevices.contains(bluetoothDevice)) {
-                connected.add(bluetoothDevice);
+        if (this.mIsChromebook) {
+            ArrayList arrayList = new ArrayList();
+            ArrayList arrayList2 = new ArrayList();
+            List<BluetoothDevice> connectedDevices = this.mBluetoothManager.getConnectedDevices(7);
+            for (BluetoothDevice bluetoothDevice : connectedDevices) {
+                if (!this.mLastBluetoothDevices.contains(bluetoothDevice)) {
+                    arrayList2.add(bluetoothDevice);
+                }
             }
-        }
-        for (BluetoothDevice bluetoothDevice : mLastBluetoothDevices) {
-            if (!currentConnected.contains(bluetoothDevice)) {
-                disconnected.add(bluetoothDevice);
+            for (BluetoothDevice bluetoothDevice2 : this.mLastBluetoothDevices) {
+                if (!connectedDevices.contains(bluetoothDevice2)) {
+                    arrayList.add(bluetoothDevice2);
+                }
             }
-        }
-
-        mLastBluetoothDevices = currentConnected;
-
-        for (BluetoothDevice bluetoothDevice : disconnected) {
-            disconnectBluetoothDevice(bluetoothDevice);
-        }
-        for (BluetoothDevice bluetoothDevice : connected) {
-            connectBluetoothDevice(bluetoothDevice);
-        }
-
-        final HIDDeviceManager finalThis = this;
-        mHandler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                finalThis.chromebookConnectionHandler();
+            this.mLastBluetoothDevices = connectedDevices;
+            Iterator it = arrayList.iterator();
+            while (it.hasNext()) {
+                disconnectBluetoothDevice((BluetoothDevice) it.next());
             }
-        }, 10000);
+            Iterator it2 = arrayList2.iterator();
+            while (it2.hasNext()) {
+                connectBluetoothDevice((BluetoothDevice) it2.next());
+            }
+            this.mHandler.postDelayed(new Runnable() { // from class: org.libsdl.app.HIDDeviceManager.3
+                @Override // java.lang.Runnable
+                public void run() {
+                    this.chromebookConnectionHandler();
+                }
+            }, 10000L);
+        }
     }
 
     boolean connectBluetoothDevice(BluetoothDevice bluetoothDevice) {
         Log.v(TAG, "connectBluetoothDevice device=" + bluetoothDevice);
         synchronized (this) {
-            if (mBluetoothDevices.containsKey(bluetoothDevice)) {
+            if (this.mBluetoothDevices.containsKey(bluetoothDevice)) {
                 Log.v(TAG, "Steam controller with address " + bluetoothDevice + " already exists, attempting reconnect");
-
-                HIDDeviceBLESteamController device = mBluetoothDevices.get(bluetoothDevice);
-                device.reconnect();
-
+                this.mBluetoothDevices.get(bluetoothDevice).reconnect();
                 return false;
             }
-            HIDDeviceBLESteamController device = new HIDDeviceBLESteamController(this, bluetoothDevice);
-            int id = device.getId();
-            mBluetoothDevices.put(bluetoothDevice, device);
-            mDevicesById.put(id, device);
-
-            // The Steam Controller will mark itself connected once initialization is complete
+            HIDDeviceBLESteamController hIDDeviceBLESteamController = new HIDDeviceBLESteamController(this, bluetoothDevice);
+            int id = hIDDeviceBLESteamController.getId();
+            this.mBluetoothDevices.put(bluetoothDevice, hIDDeviceBLESteamController);
+            this.mDevicesById.put(Integer.valueOf(id), hIDDeviceBLESteamController);
+            return true;
         }
-        return true;
     }
 
     void disconnectBluetoothDevice(BluetoothDevice bluetoothDevice) {
         synchronized (this) {
-            HIDDeviceBLESteamController device = mBluetoothDevices.get(bluetoothDevice);
-            if (device == null)
+            HIDDeviceBLESteamController hIDDeviceBLESteamController = this.mBluetoothDevices.get(bluetoothDevice);
+            if (hIDDeviceBLESteamController == null) {
                 return;
-
-            int id = device.getId();
-            mBluetoothDevices.remove(bluetoothDevice);
-            mDevicesById.remove(id);
-            device.shutdown();
+            }
+            int id = hIDDeviceBLESteamController.getId();
+            this.mBluetoothDevices.remove(bluetoothDevice);
+            this.mDevicesById.remove(Integer.valueOf(id));
+            hIDDeviceBLESteamController.shutdown();
             HIDDeviceDisconnected(id);
         }
     }
 
     boolean isSteamController(BluetoothDevice bluetoothDevice) {
-        // Sanity check.  If you pass in a null device, by definition it is never a Steam Controller.
-        if (bluetoothDevice == null) {
+        if (bluetoothDevice == null || bluetoothDevice.getName() == null || (bluetoothDevice.getType() & 2) == 0) {
             return false;
         }
-
-        // If the device has no local name, we really don't want to try an equality check against it.
-        if (bluetoothDevice.getName() == null) {
-            return false;
-        }
-
-        // Steam Controllers will always support Bluetooth Low Energy
-        if ((bluetoothDevice.getType() & BluetoothDevice.DEVICE_TYPE_LE) == 0) {
-            return false;
-        }
-
-        // Match on the name either the original Steam Controller or the new second-generation one advertise with.
         return bluetoothDevice.getName().equals("SteamController") || bluetoothDevice.getName().startsWith("Steam Ctrl");
     }
 
@@ -552,156 +378,117 @@ public class HIDDeviceManager {
         shutdownUSB();
         shutdownBluetooth();
         synchronized (this) {
-            for (HIDDevice device : mDevicesById.values()) {
-                device.shutdown();
+            Iterator<HIDDevice> it = this.mDevicesById.values().iterator();
+            while (it.hasNext()) {
+                it.next().shutdown();
             }
-            mDevicesById.clear();
-            mBluetoothDevices.clear();
+            this.mDevicesById.clear();
+            this.mBluetoothDevices.clear();
             HIDDeviceReleaseCallback();
         }
     }
 
-    public void setFrozen(boolean frozen) {
+    public void setFrozen(boolean z) {
         synchronized (this) {
-            for (HIDDevice device : mDevicesById.values()) {
-                device.setFrozen(frozen);
+            Iterator<HIDDevice> it = this.mDevicesById.values().iterator();
+            while (it.hasNext()) {
+                it.next().setFrozen(z);
             }
         }
     }
 
-    //////////////////////////////////////////////////////////////////////////////////////////////////////
-    //////////////////////////////////////////////////////////////////////////////////////////////////////
-    //////////////////////////////////////////////////////////////////////////////////////////////////////
-
-    private HIDDevice getDevice(int id) {
+    private HIDDevice getDevice(int i) {
+        HIDDevice hIDDevice;
         synchronized (this) {
-            HIDDevice result = mDevicesById.get(id);
-            if (result == null) {
-                Log.v(TAG, "No device for id: " + id);
-                Log.v(TAG, "Available devices: " + mDevicesById.keySet());
+            hIDDevice = this.mDevicesById.get(Integer.valueOf(i));
+            if (hIDDevice == null) {
+                Log.v(TAG, "No device for id: " + i);
+                Log.v(TAG, "Available devices: " + this.mDevicesById.keySet());
             }
-            return result;
         }
+        return hIDDevice;
     }
 
-    //////////////////////////////////////////////////////////////////////////////////////////////////////
-    ////////// JNI interface functions
-    //////////////////////////////////////////////////////////////////////////////////////////////////////
-
-    boolean initialize(boolean usb, boolean bluetooth) {
-        Log.v(TAG, "initialize(" + usb + ", " + bluetooth + ")");
-
-        if (usb) {
+    boolean initialize(boolean z, boolean z2) {
+        Log.v(TAG, "initialize(" + z + ", " + z2 + ")");
+        if (z) {
             initializeUSB();
         }
-        if (bluetooth) {
-            initializeBluetooth();
+        if (!z2) {
+            return true;
         }
+        initializeBluetooth();
         return true;
     }
 
-    boolean openDevice(int deviceID) {
-        Log.v(TAG, "openDevice deviceID=" + deviceID);
-        HIDDevice device = getDevice(deviceID);
+    boolean openDevice(int i) {
+        Log.v(TAG, "openDevice deviceID=" + i);
+        HIDDevice device = getDevice(i);
         if (device == null) {
-            HIDDeviceDisconnected(deviceID);
+            HIDDeviceDisconnected(i);
             return false;
         }
-
-        // Look to see if this is a USB device and we have permission to access it
-        UsbDevice usbDevice = device.getDevice();
-        if (usbDevice != null && !mUsbManager.hasPermission(usbDevice)) {
-            HIDDeviceOpenPending(deviceID);
+        UsbDevice device2 = device.getDevice();
+        if (device2 != null && !this.mUsbManager.hasPermission(device2)) {
+            HIDDeviceOpenPending(i);
             try {
-                final int FLAG_MUTABLE = 0x02000000; // PendingIntent.FLAG_MUTABLE, but don't require SDK 31
-                int flags;
-                if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {
-                    flags = FLAG_MUTABLE;
-                } else {
-                    flags = 0;
-                }
-
-                Intent intent = new Intent(HIDDeviceManager.ACTION_USB_PERMISSION);
-                intent.setPackage(mContext.getPackageName());
-                mUsbManager.requestPermission(usbDevice, PendingIntent.getBroadcast(mContext, 0, intent, flags));
-            } catch (Exception e) {
-                Log.v(TAG, "Couldn't request permission for USB device " + usbDevice);
-                HIDDeviceOpenResult(deviceID, false);
+                int i2 = Build.VERSION.SDK_INT >= 31 ? 33554432 : 0;
+                Intent intent = new Intent(ACTION_USB_PERMISSION);
+                intent.setPackage(this.mContext.getPackageName());
+                this.mUsbManager.requestPermission(device2, PendingIntent.getBroadcast(this.mContext, 0, intent, i2));
+            } catch (Exception unused) {
+                Log.v(TAG, "Couldn't request permission for USB device " + device2);
+                HIDDeviceOpenResult(i, false);
             }
             return false;
         }
-
         try {
             return device.open();
         } catch (Exception e) {
             Log.e(TAG, "Got exception: " + Log.getStackTraceString(e));
+            return false;
         }
-        return false;
     }
 
-    int writeReport(int deviceID, byte[] report, boolean feature) {
+    int writeReport(int i, byte[] bArr, boolean z) {
         try {
-            //Log.v(TAG, "writeReport deviceID=" + deviceID + " length=" + report.length);
-            HIDDevice device;
-            device = getDevice(deviceID);
+            HIDDevice device = getDevice(i);
             if (device == null) {
-                HIDDeviceDisconnected(deviceID);
+                HIDDeviceDisconnected(i);
                 return -1;
             }
-
-            return device.writeReport(report, feature);
+            return device.writeReport(bArr, z);
         } catch (Exception e) {
             Log.e(TAG, "Got exception: " + Log.getStackTraceString(e));
+            return -1;
         }
-        return -1;
     }
 
-    boolean readReport(int deviceID, byte[] report, boolean feature) {
+    boolean readReport(int i, byte[] bArr, boolean z) {
         try {
-            //Log.v(TAG, "readReport deviceID=" + deviceID);
-            HIDDevice device;
-            device = getDevice(deviceID);
+            HIDDevice device = getDevice(i);
             if (device == null) {
-                HIDDeviceDisconnected(deviceID);
+                HIDDeviceDisconnected(i);
                 return false;
             }
-
-            return device.readReport(report, feature);
+            return device.readReport(bArr, z);
         } catch (Exception e) {
             Log.e(TAG, "Got exception: " + Log.getStackTraceString(e));
+            return false;
         }
-        return false;
     }
 
-    void closeDevice(int deviceID) {
+    void closeDevice(int i) {
         try {
-            Log.v(TAG, "closeDevice deviceID=" + deviceID);
-            HIDDevice device;
-            device = getDevice(deviceID);
+            Log.v(TAG, "closeDevice deviceID=" + i);
+            HIDDevice device = getDevice(i);
             if (device == null) {
-                HIDDeviceDisconnected(deviceID);
-                return;
+                HIDDeviceDisconnected(i);
+            } else {
+                device.close();
             }
-
-            device.close();
         } catch (Exception e) {
             Log.e(TAG, "Got exception: " + Log.getStackTraceString(e));
         }
     }
-
-
-    //////////////////////////////////////////////////////////////////////////////////////////////////////
-    /////////////// Native methods
-    //////////////////////////////////////////////////////////////////////////////////////////////////////
-
-    private native void HIDDeviceRegisterCallback();
-    private native void HIDDeviceReleaseCallback();
-
-    native void HIDDeviceConnected(int deviceID, String identifier, int vendorId, int productId, String serial_number, int release_number, String manufacturer_string, String product_string, int interface_number, int interface_class, int interface_subclass, int interface_protocol, boolean bBluetooth, int reportID);
-    native void HIDDeviceOpenPending(int deviceID);
-    native void HIDDeviceOpenResult(int deviceID, boolean opened);
-    native void HIDDeviceDisconnected(int deviceID);
-
-    native void HIDDeviceInputReport(int deviceID, byte[] report);
-    native void HIDDeviceReportResponse(int deviceID, byte[] report);
 }
