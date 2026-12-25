@@ -18,6 +18,10 @@ android {
         // Optional self-hosted update manifest (disabled when blank)
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"\"")
 
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"

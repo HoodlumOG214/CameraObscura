@@ -2,7 +2,10 @@ package dev.consoledeck.ui
 
 import android.content.Context
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -16,14 +19,28 @@ class LayoutEditorBar(
     private val onFinished: () -> Unit
 ) : LinearLayout(context) {
 
+    private val handler = Handler(Looper.getMainLooper())
     private val selectionLabel: TextView
+    private val smallerButton: Button
+    private val biggerButton: Button
     private val hideButton: Button
+    private var shown: Boolean = false
+
+    private val refresher = object : Runnable {
+        override fun run() {
+            if (shown) {
+                refresh()
+                handler.postDelayed(this, REFRESH_MS)
+            }
+        }
+    }
 
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setBackgroundColor(Color.parseColor("#DD181B22"))
         setPadding(24, 12, 24, 12)
+        isClickable = true
 
         selectionLabel = TextView(context).apply {
             text = "Selected: None"
@@ -33,14 +50,13 @@ class LayoutEditorBar(
         addView(selectionLabel)
 
         addActionButton("Reset", LayoutAction.RESET)
-        addActionButton("-", LayoutAction.SMALLER)
-        addActionButton("+", LayoutAction.BIGGER)
+        smallerButton = addActionButton("-", LayoutAction.SMALLER)
+        biggerButton = addActionButton("+", LayoutAction.BIGGER)
 
         hideButton = Button(context).apply {
             text = "Hide"
             setOnClickListener {
-                val state = bridge.sendLayoutAction(LayoutAction.TOGGLE_HIDE)
-                renderState(state)
+                renderState(bridge.sendLayoutAction(LayoutAction.TOGGLE_HIDE))
             }
         }
         addView(hideButton)
@@ -49,6 +65,7 @@ class LayoutEditorBar(
             text = "Cancel"
             setOnClickListener {
                 bridge.sendLayoutAction(LayoutAction.CANCEL)
+                hideBar()
                 onFinished()
             }
         })
@@ -57,27 +74,55 @@ class LayoutEditorBar(
             text = "Done"
             setOnClickListener {
                 bridge.sendLayoutAction(LayoutAction.DONE)
+                hideBar()
                 onFinished()
             }
         })
+    }
 
-        renderState(bridge.pollLayoutState())
+    fun showBar() {
+        shown = true
+        visibility = View.VISIBLE
+        bringToFront()
+        handler.removeCallbacks(refresher)
+        handler.post(refresher)
+    }
+
+    fun hideBar() {
+        shown = false
+        handler.removeCallbacks(refresher)
+        visibility = View.GONE
     }
 
     fun refresh() {
         renderState(bridge.pollLayoutState())
     }
 
-    private fun addActionButton(label: String, action: LayoutAction) {
-        addView(Button(context).apply {
+    override fun onDetachedFromWindow() {
+        hideBar()
+        super.onDetachedFromWindow()
+    }
+
+    private fun addActionButton(label: String, action: LayoutAction): Button {
+        val btn = Button(context).apply {
             text = label
             setOnClickListener { renderState(bridge.sendLayoutAction(action)) }
-        })
+        }
+        addView(btn)
+        return btn
     }
 
     private fun renderState(state: LayoutSelectionState) {
+        val hasSelection = state.label.isNotBlank() && state.label != "None"
         selectionLabel.text = "Selected: ${state.label.ifBlank { "None" }}"
+        smallerButton.alpha = if (hasSelection) 1.0f else 0.35f
+        biggerButton.alpha = if (hasSelection) 1.0f else 0.35f
         hideButton.isEnabled = state.canHide
+        hideButton.alpha = if (state.canHide) 1.0f else 0.35f
         hideButton.text = if (state.isHidden) "Show" else "Hide"
+    }
+
+    private companion object {
+        const val REFRESH_MS = 160L
     }
 }

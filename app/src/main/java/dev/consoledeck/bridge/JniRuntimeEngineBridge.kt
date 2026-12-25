@@ -9,32 +9,35 @@ class JniRuntimeEngineBridge : RuntimeEngineBridge {
 
     override fun syncSettings(gameId: String): EngineSettingsSnapshot {
         val s = SettingsMenu.nativeGetState()
-        if (s.size < 24) return EngineSettingsSnapshot()
+        if (s.size < 25) return EngineSettingsSnapshot()
+        val isFF2 = s[21] > 0.5f
+        val maxCameraMode = if (isFF2) 2 else 1
         return EngineSettingsSnapshot(
-            renderPercent = s[0].toInt(),
-            aaMode = s[1].toInt(),
-            anisoLevel = s[2].toInt(),
+            renderPercent = Math.round(s[0]),
+            aaMode = Math.round(s[1]),
+            anisoLevel = Math.round(s[2]),
             upscalerEnabled = s[3] > 0.5f,
             sharpness = s[4],
             fpsCap60 = s[5] > 0.5f,
-            frameskipMode = s[6].toInt(),
-            cameraMode = s[7].toInt(),
-            aspectMode = s[8].toInt(),
-            vsyncEnabled = s[9] > 0.5f,
-            fpsCounterEnabled = s[10] > 0.5f,
-            gamma = s[11],
-            touchMode = s[12].toInt(),
-            touchOpacity = s[13],
-            touchStyle = s[14].toInt(),
-            stickFloating = s[15] > 0.5f,
-            toggleRun = s[16] > 0.5f,
-            lookSensitivity = s[17],
-            gyroEnabled = s[18] > 0.5f,
-            gyroSensitivity = s[19],
-            rumbleEnabled = s[20] > 0.5f,
-            volume = s[21],
-            outputMode = s[22].toInt(),
-            muted = s[23] > 0.5f
+            aspectMode = Math.round(s[6]).coerceIn(0, 2),
+            vsyncEnabled = s[7] > 0.5f,
+            fpsCounterEnabled = s[8] > 0.5f,
+            gamma = s[9],
+            touchMode = Math.round(s[10]),
+            touchOpacity = s[11],
+            stickFloating = s[12] > 0.5f,
+            lookSensitivity = s[13],
+            gyroEnabled = s[14] > 0.5f,
+            gyroSensitivity = s[15],
+            rumbleEnabled = s[16] > 0.5f,
+            volume = s[17],
+            outputMode = Math.round(s[18]),
+            muted = s[19] > 0.5f,
+            // s[20] is screenHeight, s[21] is isFF2
+            cameraMode = Math.round(s[22]).coerceIn(0, maxCameraMode),
+            frameskipMode = Math.round(s[23]).coerceIn(0, 1),
+            toggleRun = s[24] > 0.5f,
+            touchStyle = if (s.size > 25) Math.round(s[25]).coerceIn(0, 1) else 0
         )
     }
 
@@ -76,8 +79,8 @@ class JniRuntimeEngineBridge : RuntimeEngineBridge {
         if (raw.size < 3) return LayoutSelectionState()
         return LayoutSelectionState(
             label = raw[0],
-            canHide = raw[1].toBoolean(),
-            isHidden = raw[2].toBoolean()
+            canHide = raw[1] == "1" || raw[1].equals("true", ignoreCase = true),
+            isHidden = raw[2] == "1" || raw[2].equals("true", ignoreCase = true)
         )
     }
 
