@@ -8,6 +8,11 @@ add_library(consoledeck_runtime SHARED
     runtime_bridge.cpp
 )
 
+target_link_options(consoledeck_runtime PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384"
+)
+
 find_library(log-lib log)
 find_library(android-lib android)
 
