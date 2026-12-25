@@ -56,27 +56,27 @@ class LauncherModals(
                 Mode.GUIDE -> {
                     titleView.text = if (langEn) "Setup & Storage Guide" else "Panduan Instalasi & Penyimpanan"
                     bodyView.text = if (langEn) {
-                        "1. Place your game folder containing default.xbe or a .iso image on your device.\n\n" +
-                        "2. Tap \"Select Folder\" to grant Storage Access Framework (SAF) access to your collection directory.\n\n" +
-                        "3. Once a valid default.xbe or .iso is detected, the Play button unlocks and launches the isolated :game runtime."
+                        "1. Place your Fatal Frame I or II folder containing default.xbe or a .iso image on your device (default: FF-Collection/FatalFrame or FF-Collection/FatalFrame2).\n\n" +
+                        "2. Grant All-Files Access when prompted, or tap \"Select Folder\" to link either game directory (or the parent FF-Collection folder).\n\n" +
+                        "3. Once media is detected, the Play button unlocks and launches the isolated :game runtime."
                     } else {
-                        "1. Simpan folder game yang berisi default.xbe atau file .iso di perangkat Anda.\n\n" +
-                        "2. Ketuk \"Pilih Folder\" untuk memberikan izin Storage Access Framework (SAF) ke direktori koleksi Anda.\n\n" +
-                        "3. Setelah default.xbe atau .iso terdeteksi, tombol Main akan aktif dan menjalankan runtime :game terisolasi."
+                        "1. Simpan folder Fatal Frame I atau II yang berisi default.xbe atau file .iso di perangkat Anda (default: FF-Collection/FatalFrame atau FF-Collection/FatalFrame2).\n\n" +
+                        "2. Berikan izin Akses Semua File saat diminta, atau ketuk \"Pilih Folder\" untuk menautkan folder game (atau folder induk FF-Collection).\n\n" +
+                        "3. Setelah media terdeteksi, tombol Main akan aktif dan menjalankan runtime :game terisolasi."
                     }
                 }
                 Mode.INFO -> {
-                    titleView.text = if (langEn) "About ConsoleDeck" else "Tentang ConsoleDeck"
+                    titleView.text = if (langEn) "About CameraObscura" else "Tentang CameraObscura"
                     bodyView.text = if (langEn) {
-                        "ConsoleDeck is a clean-room Android dual-process game launcher and runtime shell.\n\n" +
+                        "CameraObscura is an Android dual-process launcher and runtime shell for Fatal Frame I & II.\n\n" +
                         "• Isolated :game process host\n" +
-                        "• Room per-title graphics, controls, and audio profiles\n" +
+                        "• Per-title graphics, controls, and audio profiles\n" +
                         "• SAF ZIP save export/import with path-traversal protection\n" +
                         "• ApplicationExitInfo crash logging"
                     } else {
-                        "ConsoleDeck adalah launcher game dua-proses Android dan shell runtime clean-room.\n\n" +
+                        "CameraObscura adalah launcher dua-proses Android dan shell runtime untuk Fatal Frame I & II.\n\n" +
                         "• Host proses :game terisolasi\n" +
-                        "• Profil grafis, kontrol, dan audio per-judul dengan Room\n" +
+                        "• Profil grafis, kontrol, dan audio per-judul\n" +
                         "• Ekspor/impor save ZIP via SAF dengan proteksi path-traversal\n" +
                         "• Pencatatan crash ApplicationExitInfo"
                     }
