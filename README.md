@@ -8,7 +8,7 @@ An open source unofficial native Android port of **Fatal Frame** (Xbox, 2002) an
 > No game files are included. You need your own legally acquired copy of each game.
 
 
-| ![FPS](/images/Screenshot_20261225-012256_CameraObscura.png) 
+
 ## Download
 
 Get the latest APK from [Releases](https://github.com/HoodlumOG214/CameraObscura/releases/latest).
