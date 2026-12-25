@@ -45,7 +45,7 @@ When the launcher opens and the device is online, it checks for a newer version.
 - **Camera modes**:
   - The original fixed cameras.
   - An over-the-shoulder third-person camera.
-  - A first-person mode (Fatal Frame II only).
+  - A first-person mode (Fatal Frame II only! currently inverted, working on fix).
 - **Graphics**:
   - Resolution scale.
   - FXAA or SSAA.
